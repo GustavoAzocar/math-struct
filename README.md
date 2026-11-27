@@ -1,0 +1,62 @@
+# MathStruct
+
+Editor de memórias de cálculo em folha livre do [OpenStruct](https://openstruct.com.br). Escreva equações com unidades, posicione textos, croquis e gráficos, revise a origem dos resultados e imprima o próprio documento em A4. A versão 0.1.0 funciona no navegador e tem um aplicativo Tauri 2 para Windows e Linux.
+
+![Folha da viga biapoiada aberta no MathStruct](docs/mathstruct.png)
+
+## Experimentar
+
+Use Node.js 22.12 ou superior e npm. A instalação das dependências requer internet. Os cálculos, o editor, as fontes, os exemplos e os arquivos funcionam localmente depois da instalação.
+
+```sh
+git clone https://github.com/ricardocorsini/math-struct.git
+cd math-struct
+npm ci
+npm run dev
+```
+
+Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execute `npm run build` e `npm run preview`.
+
+1. Abra a folha **Viga biapoiada**. Selecione **Vão livre** e mude a expressão no inspetor para `L := 8 m`. O momento máximo passa de 54 para 96 kN·m e o diagrama passa a ter seu pico em 4 m.
+2. Digite `L := 600 cm` e confira o retorno a 54 kN·m. Na equação do momento, ative **Mostrar substituição** e clique em uma das definições usadas para conferir sua origem.
+3. Dê dois cliques em uma equação para abrir o editor matemático. Outra opção é clicar em um espaço livre e começar a digitar. Use a alça da região para arrastá-la e o inspetor para ajustar sua largura.
+4. Crie uma página, insira **Vínculo** e escolha a equação do momento. Selecione o título da página no navegador e use **Subir página** para transformá-la na capa. O vínculo leva à equação em outra página.
+5. **Salvar** grava um arquivo `.mathstruct`. **Arquivo → Abrir arquivo** restaura a memória. **Exportar PDF** abre a impressão do sistema. Selecione o destino PDF, papel A4, escala de 100% e desative cabeçalhos do navegador quando oferecidos.
+
+Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
+
+## Cálculo e revisão
+
+- Defina variáveis e funções com `:=`. Uma expressão isolada ou terminada em `=` exibe seu resultado. `M_max` possui subscrito literal. Use `;` entre argumentos e vírgula ou ponto para decimais.
+- Use `+`, `-`, `*`, `/`, `^`, parênteses, `sqrt`, `abs`, `sin`, `cos`, `tan`, `exp`, `ln`, `log`, `min` e `max`. `ln` é o logaritmo natural e `log` usa base 10. Há constantes `pi` e `e`. A multiplicação pode ser escrita como `q * L`. `qL` é um único nome.
+- Grandezas incluem comprimentos, massas, forças, tensões, tempos e ângulos, com unidades como mm, cm, m, kg, N, kN, kgf, tf, MPa, s, rad e deg. Indique a unidade de saída no inspetor, inclusive composta, como `kN*m`, `N/mm^2` ou `cm^4`. A precisão de apresentação é independente do valor usado nas contas seguintes.
+- Uma unidade junto a um valor, como `3 m`, é identificada na expressão. Use `@m` para escrever a unidade explicitamente em uma expressão onde `m` também é um nome de variável. O editor visual aceita um subconjunto de LaTeX para frações, potências, raízes, nomes, letras gregas e funções.
+- O motor percorre páginas em ordem e regiões por posição vertical e horizontal. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica depois da avaliação de todas as páginas.
+- O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
+- Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.
+
+## Desktop e distribuição
+
+Com os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/) instalados, use `npm run desktop:dev`. Para empacotar, execute `npm run desktop:build -- --bundles nsis` no Windows ou `npm run desktop:build -- --bundles appimage` no Linux. Os pacotes ficam em `src-tauri/target/release/bundle`.
+
+O identificador desktop é `br.com.openstruct.mathstruct`. A configuração do Windows usa NSIS por usuário. O Linux usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. A publicação no catálogo assinado do Launcher é uma etapa futura. O ícone com o símbolo de somatório é provisório.
+
+## Código e validação
+
+| Área | Localização |
+|---|---|
+| Avaliação escalar e dimensional, notação, formato aberto | [src/core](src/core) |
+| Folha, gráficos, editor, impressão e navegação | [src/ui](src/ui) |
+| Documentos didáticos | [src/data](src/data) |
+| Integração nativa e salvamento com troca atômica | [src-tauri](src-tauri) |
+| Especificação e tarefas | [Formato do documento](docs/FORMATO.md) · [30 tarefas do MVP](docs/MVP.md) |
+
+```sh
+npm run check
+npm run build
+npx playwright install chromium
+npm run test:e2e
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+Os testes verificam resultados analíticos da viga e do oscilador, unidades incompatíveis, escopo, edição visual, arquivos e impressão A4. O motor consome as operações permitidas de math.js. MathLive cuida da escrita e apresentação. A interface é React com TypeScript e Vite. O código do MathStruct usa a [licença MIT](LICENSE).

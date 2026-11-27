@@ -1,0 +1,376 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 1,
+  "title": "Oscilador amortecido",
+  "pages": [
+    {
+      "id": "osc-page",
+      "name": "Oscilador amortecido",
+      "blocks": [
+        {
+          "id": "osc-intro",
+          "kind": "text",
+          "style": "body",
+          "label": "",
+          "text": "Vibração livre subamortecida de um sistema massa–mola com velocidade inicial nula.",
+          "x": 0,
+          "y": 0,
+          "w": 660
+        },
+        {
+          "id": "osc-figure",
+          "kind": "image",
+          "src": "sketch:oscillator",
+          "label": "",
+          "height": 90,
+          "x": 0,
+          "y": 35,
+          "w": 678
+        },
+        {
+          "id": "osc-data",
+          "kind": "text",
+          "label": "",
+          "style": "heading",
+          "text": "Propriedades do sistema",
+          "x": 0,
+          "y": 143,
+          "w": 650
+        },
+        {
+          "id": "mass",
+          "kind": "equation",
+          "label": "Massa",
+          "source": "m_s := 2 kg",
+          "unit": "kg",
+          "x": 0,
+          "y": 187,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "m_s",
+            "parameters": null,
+            "expression": {
+              "op": "*",
+              "args": [
+                {
+                  "n": 2
+                },
+                {
+                  "unit": "kg"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "stiffness",
+          "kind": "equation",
+          "label": "Rigidez",
+          "source": "k := 200 N/m",
+          "unit": "N/m",
+          "x": 340,
+          "y": 187,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "k",
+            "parameters": null,
+            "expression": {
+              "op": "/",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "n": 200
+                    },
+                    {
+                      "unit": "N"
+                    }
+                  ]
+                },
+                {
+                  "unit": "m"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "damping",
+          "kind": "equation",
+          "label": "Razão de amortecimento",
+          "source": "zeta := 0.08",
+          "unit": "",
+          "x": 0,
+          "y": 264,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "zeta",
+            "parameters": null,
+            "expression": {
+              "n": 0.08
+            }
+          }
+        },
+        {
+          "id": "amplitude",
+          "kind": "equation",
+          "label": "Deslocamento inicial",
+          "source": "A_0 := 20 mm",
+          "unit": "mm",
+          "x": 340,
+          "y": 264,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "A_0",
+            "parameters": null,
+            "expression": {
+              "op": "*",
+              "args": [
+                {
+                  "n": 20
+                },
+                {
+                  "unit": "mm"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "osc-result",
+          "kind": "text",
+          "label": "",
+          "style": "heading",
+          "text": "Resposta no tempo",
+          "x": 0,
+          "y": 348,
+          "w": 650
+        },
+        {
+          "id": "frequency",
+          "kind": "equation",
+          "label": "Frequência angular natural",
+          "source": "omega := sqrt(k / m_s)",
+          "unit": "1/s",
+          "x": 0,
+          "y": 390,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "omega",
+            "parameters": null,
+            "expression": {
+              "call": "sqrt",
+              "args": [
+                {
+                  "op": "/",
+                  "args": [
+                    {
+                      "symbol": "k"
+                    },
+                    {
+                      "symbol": "m_s"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "damped",
+          "kind": "equation",
+          "label": "Frequência angular amortecida",
+          "source": "omega_d := omega * sqrt(1-zeta^2)",
+          "unit": "1/s",
+          "x": 340,
+          "y": 390,
+          "w": 338,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "omega_d",
+            "parameters": null,
+            "expression": {
+              "op": "*",
+              "args": [
+                {
+                  "symbol": "omega"
+                },
+                {
+                  "call": "sqrt",
+                  "args": [
+                    {
+                      "op": "-",
+                      "args": [
+                        {
+                          "n": 1
+                        },
+                        {
+                          "op": "^",
+                          "args": [
+                            {
+                              "symbol": "zeta"
+                            },
+                            {
+                              "n": 2
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "displacement",
+          "kind": "equation",
+          "label": "Deslocamento",
+          "source": "u(t) := A_0 * exp(-zeta * omega * t) * (cos(omega_d*t) + zeta*omega/omega_d * sin(omega_d*t))",
+          "unit": "",
+          "x": 0,
+          "y": 476,
+          "w": 678,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "u",
+            "parameters": [
+              "t"
+            ],
+            "expression": {
+              "op": "*",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "symbol": "A_0"
+                    },
+                    {
+                      "call": "exp",
+                      "args": [
+                        {
+                          "op": "*",
+                          "args": [
+                            {
+                              "op": "*",
+                              "args": [
+                                {
+                                  "op": "-",
+                                  "args": [
+                                    {
+                                      "symbol": "zeta"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "symbol": "omega"
+                                }
+                              ]
+                            },
+                            {
+                              "symbol": "t"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "op": "+",
+                  "args": [
+                    {
+                      "call": "cos",
+                      "args": [
+                        {
+                          "op": "*",
+                          "args": [
+                            {
+                              "symbol": "omega_d"
+                            },
+                            {
+                              "symbol": "t"
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "op": "*",
+                      "args": [
+                        {
+                          "op": "/",
+                          "args": [
+                            {
+                              "op": "*",
+                              "args": [
+                                {
+                                  "symbol": "zeta"
+                                },
+                                {
+                                  "symbol": "omega"
+                                }
+                              ]
+                            },
+                            {
+                              "symbol": "omega_d"
+                            }
+                          ]
+                        },
+                        {
+                          "call": "sin",
+                          "args": [
+                            {
+                              "op": "*",
+                              "args": [
+                                {
+                                  "symbol": "omega_d"
+                                },
+                                {
+                                  "symbol": "t"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "osc-plot",
+          "kind": "plot",
+          "label": "Deslocamento ao longo do tempo",
+          "expression": "u(t)",
+          "variable": "t",
+          "start": "0 s",
+          "end": "3 s",
+          "xUnit": "s",
+          "yUnit": "mm",
+          "x": 0,
+          "y": 578,
+          "w": 678
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,269 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 1,
+  "title": "Viga biapoiada",
+  "pages": [
+    {
+      "id": "beam-page",
+      "name": "Viga biapoiada",
+      "blocks": [
+        {
+          "id": "beam-intro",
+          "kind": "text",
+          "style": "body",
+          "label": "",
+          "text": "Viga simplesmente apoiada com carregamento uniformemente distribuído em todo o vão.",
+          "x": 0,
+          "y": 0,
+          "w": 650
+        },
+        {
+          "id": "beam-figure",
+          "kind": "image",
+          "src": "sketch:beam",
+          "height": 116,
+          "label": "",
+          "x": 0,
+          "y": 45,
+          "w": 678
+        },
+        {
+          "id": "beam-inputs",
+          "kind": "text",
+          "label": "",
+          "style": "heading",
+          "text": "Dados de entrada",
+          "x": 0,
+          "y": 183,
+          "w": 650
+        },
+        {
+          "id": "span",
+          "kind": "equation",
+          "label": "Vão livre",
+          "source": "L := 6 m",
+          "unit": "m",
+          "x": 0,
+          "y": 224,
+          "w": 300,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "L",
+            "parameters": null,
+            "expression": {
+              "op": "*",
+              "args": [
+                {
+                  "n": 6
+                },
+                {
+                  "unit": "m"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "load",
+          "kind": "equation",
+          "label": "Carga distribuída",
+          "source": "q := 12 kN/m",
+          "unit": "kN/m",
+          "x": 340,
+          "y": 224,
+          "w": 320,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "q",
+            "parameters": null,
+            "expression": {
+              "op": "/",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "n": 12
+                    },
+                    {
+                      "unit": "kN"
+                    }
+                  ]
+                },
+                {
+                  "unit": "m"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "beam-analysis",
+          "kind": "text",
+          "label": "",
+          "style": "heading",
+          "text": "Esforços solicitantes",
+          "x": 0,
+          "y": 310,
+          "w": 650
+        },
+        {
+          "id": "reaction",
+          "kind": "equation",
+          "label": "Reação em cada apoio",
+          "source": "R_A := q * L / 2",
+          "unit": "kN",
+          "x": 0,
+          "y": 353,
+          "w": 315,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "R_A",
+            "parameters": null,
+            "expression": {
+              "op": "/",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "symbol": "q"
+                    },
+                    {
+                      "symbol": "L"
+                    }
+                  ]
+                },
+                {
+                  "n": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "moment",
+          "kind": "equation",
+          "label": "Momento máximo",
+          "source": "M_max := q * L^2 / 8",
+          "unit": "kN*m",
+          "x": 340,
+          "y": 353,
+          "w": 337,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "M_max",
+            "parameters": null,
+            "expression": {
+              "op": "/",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "symbol": "q"
+                    },
+                    {
+                      "op": "^",
+                      "args": [
+                        {
+                          "symbol": "L"
+                        },
+                        {
+                          "n": 2
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "n": 8
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "moment-function",
+          "kind": "equation",
+          "label": "Momento ao longo do vão",
+          "source": "M(x) := q * x * (L - x) / 2",
+          "unit": "",
+          "x": 0,
+          "y": 442,
+          "w": 660,
+          "precision": 5,
+          "substitution": false,
+          "syntax": {
+            "name": "M",
+            "parameters": [
+              "x"
+            ],
+            "expression": {
+              "op": "/",
+              "args": [
+                {
+                  "op": "*",
+                  "args": [
+                    {
+                      "op": "*",
+                      "args": [
+                        {
+                          "symbol": "q"
+                        },
+                        {
+                          "symbol": "x"
+                        }
+                      ]
+                    },
+                    {
+                      "op": "-",
+                      "args": [
+                        {
+                          "symbol": "L"
+                        },
+                        {
+                          "symbol": "x"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "n": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "beam-plot",
+          "kind": "plot",
+          "label": "Diagrama de momento fletor",
+          "expression": "M(x)",
+          "variable": "x",
+          "start": "0 m",
+          "end": "L",
+          "xUnit": "m",
+          "yUnit": "kN*m",
+          "x": 0,
+          "y": 527,
+          "w": 678
+        },
+        {
+          "id": "beam-summary",
+          "kind": "summary",
+          "label": "Momento máximo no vão",
+          "target": "moment",
+          "x": 0,
+          "y": 778,
+          "w": 678
+        }
+      ]
+    }
+  ]
+}

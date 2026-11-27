@@ -1,0 +1,387 @@
+import {
+  ArrowUpRight,
+  ExternalLink,
+  Eye,
+  FileText,
+  ImagePlus,
+  Link2,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
+import {
+  BODY_WIDTH,
+  clamp,
+  type Block,
+  type Sheet,
+  type Worksheet,
+} from "../core/model";
+import type { Result } from "../core/engine";
+
+export const kindName = {
+  equation: "Equação",
+  text: "Texto",
+  plot: "Gráfico XY",
+  image: "Imagem",
+  summary: "Resultado vinculado",
+};
+function Field({
+  label,
+  value,
+  onChange,
+  mono = false,
+  max = 1200,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  mono?: boolean;
+  max?: number;
+}) {
+  return (
+    <label className="field">
+      {label}
+      <input
+        className={mono ? "mono" : ""}
+        value={value}
+        maxLength={max}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  );
+}
+interface Props {
+  doc: Worksheet;
+  page: Sheet;
+  block?: Block;
+  results: Map<string, Result>;
+  update: (patch: Partial<Block>, key?: string) => void;
+  onOrder: (dir: number) => void;
+  onRemovePage: () => void;
+  onDoc: (title: string) => void;
+  onPage: (name: string) => void;
+  onEdit: () => void;
+  onImage: () => void;
+  onDelete: () => void;
+  onJump: (id: string) => void;
+  onClose: () => void;
+  onSummary: (id: string) => void;
+}
+export function Inspector({
+  doc,
+  page,
+  block: b,
+  results,
+  update,
+  onOrder,
+  onRemovePage,
+  onDoc,
+  onPage,
+  onEdit,
+  onImage,
+  onDelete,
+  onJump,
+  onClose,
+  onSummary,
+}: Props) {
+  const r = b ? results.get(b.id) : undefined;
+  const input = (prop: string, value: string) =>
+    update({ [prop]: value }, prop);
+  const allEquations = doc.pages.flatMap((p) =>
+    p.blocks.filter((x) => x.kind === "equation"),
+  );
+  return (
+    <aside className="inspector">
+      <div className="panel-head">
+        <h2>
+          <SlidersHorizontal size={15} /> Inspetor
+        </h2>
+        <button className="icon" aria-label="Fechar inspetor" onClick={onClose}>
+          <X size={15} />
+        </button>
+      </div>
+      {!b ? (
+        <div className="inspector-content">
+          <div className="panel-kicker">
+            <FileText size={15} /> Documento
+          </div>
+          <Field
+            label="Nome do arquivo"
+            value={doc.title}
+            onChange={onDoc}
+            max={140}
+          />
+          <Field
+            label="Título da página"
+            value={page.name}
+            onChange={onPage}
+            max={140}
+          />
+          <div className="page-actions">
+            <button
+              className="outline"
+              disabled={doc.pages[0].id === page.id}
+              onClick={() => onOrder(-1)}
+            >
+              Subir página
+            </button>
+            <button
+              className="outline"
+              disabled={doc.pages.at(-1)?.id === page.id}
+              onClick={() => onOrder(1)}
+            >
+              Descer página
+            </button>
+          </div>
+          <button
+            className="delete"
+            disabled={doc.pages.length < 2}
+            onClick={onRemovePage}
+          >
+            <Trash2 size={14} />
+            Excluir página
+          </button>
+          <p className="hint">
+            Selecione uma região da folha para editar suas propriedades.
+          </p>
+        </div>
+      ) : (
+        <div className="inspector-content" key={b.id}>
+          <div className="panel-kicker">{kindName[b.kind]}</div>
+          {b.kind !== "text" && (
+            <Field
+              label="Descrição"
+              value={b.label}
+              onChange={(v) => input("label", v)}
+              max={180}
+            />
+          )}
+          {b.kind === "equation" && (
+            <>
+              <Field
+                label="Expressão"
+                value={b.source}
+                mono
+                onChange={(v) => input("source", v)}
+              />
+              <button className="outline wide" onClick={onEdit}>
+                <span className="fx">ƒx</span> Editor matemático{" "}
+                <ExternalLink size={13} />
+              </button>
+              <div className="two-fields">
+                <Field
+                  label="Unidade de saída"
+                  value={b.unit}
+                  mono
+                  onChange={(v) => input("unit", v)}
+                  max={100}
+                />
+                <label className="field">
+                  Algarismos
+                  <select
+                    value={b.precision}
+                    onChange={(e) =>
+                      update({ precision: Number(e.target.value) })
+                    }
+                  >
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <option key={i} value={i + 1}>
+                        {i + 1}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={b.substitution}
+                  onChange={(e) => update({ substitution: e.target.checked })}
+                />
+                <span>Mostrar substituição</span>
+              </label>
+              {r?.error ? (
+                <p className="error">{r.error}</p>
+              ) : (
+                r?.display && (
+                  <div className="result-card">
+                    <span>
+                      <Eye size={13} /> Resultado
+                    </span>
+                    <strong>{r.display}</strong>
+                    <button
+                      className="text-button"
+                      onClick={() => onSummary(b.id)}
+                    >
+                      <Link2 size={13} /> Vincular na folha
+                    </button>
+                  </div>
+                )
+              )}
+            </>
+          )}
+          {b.kind === "text" && (
+            <>
+              <label className="field">
+                Estilo
+                <select
+                  value={b.style}
+                  onChange={(e) =>
+                    update({ style: e.target.value as "body" | "heading" })
+                  }
+                >
+                  <option value="body">Parágrafo</option>
+                  <option value="heading">Título de seção</option>
+                </select>
+              </label>
+              <label className="field">
+                Conteúdo
+                <textarea
+                  rows={5}
+                  value={b.text}
+                  maxLength={4000}
+                  onChange={(e) => input("text", e.target.value)}
+                />
+              </label>
+            </>
+          )}
+          {b.kind === "plot" && (
+            <>
+              <Field
+                label="Função do gráfico"
+                value={b.expression}
+                onChange={(v) => input("expression", v)}
+                mono
+              />
+              <Field
+                label="Variável horizontal"
+                value={b.variable}
+                onChange={(v) => input("variable", v)}
+                mono
+                max={64}
+              />
+              <div className="two-fields">
+                <Field
+                  label="Início"
+                  value={b.start}
+                  onChange={(v) => input("start", v)}
+                  mono
+                />
+                <Field
+                  label="Fim"
+                  value={b.end}
+                  onChange={(v) => input("end", v)}
+                  mono
+                />
+              </div>
+              <div className="two-fields">
+                <Field
+                  label="Unidade X"
+                  value={b.xUnit}
+                  onChange={(v) => input("xUnit", v)}
+                  max={100}
+                />
+                <Field
+                  label="Unidade Y"
+                  value={b.yUnit}
+                  onChange={(v) => input("yUnit", v)}
+                  max={100}
+                />
+              </div>
+              {r?.error && <p className="error">{r.error}</p>}
+            </>
+          )}
+          {b.kind === "image" && (
+            <>
+              <button className="outline wide" onClick={onImage}>
+                <ImagePlus size={15} /> Escolher imagem
+              </button>
+              <label className="field">
+                Altura
+                <input
+                  type="range"
+                  min={35}
+                  max={500}
+                  value={b.height}
+                  onChange={(e) =>
+                    update({ height: Number(e.target.value) }, "height")
+                  }
+                />
+              </label>
+            </>
+          )}
+          {b.kind === "summary" && (
+            <label className="field">
+              Equação de origem
+              <select
+                value={b.target}
+                onChange={(e) => input("target", e.target.value)}
+              >
+                <option value="">Selecionar equação</option>
+                {allEquations.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.label || e.source}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {r && r.dependencies.size > 0 && (
+            <div className="refs">
+              <h3>Definições usadas</h3>
+              {[...r.dependencies].map(([name, id]) => (
+                <button key={name} onClick={() => onJump(id)}>
+                  <span>{name}</span>
+                  <ArrowUpRight size={14} />
+                </button>
+              ))}
+            </div>
+          )}
+          <details className="geometry">
+            <summary>Posição e tamanho</summary>
+            <div className="two-fields">
+              {(["x", "y"] as const).map((k) => (
+                <label key={k} className="field">
+                  {k.toUpperCase()} (px)
+                  <input
+                    type="number"
+                    step="1"
+                    value={b[k]}
+                    onChange={(e) => {
+                      if (e.target.value !== "")
+                        update({ [k]: Number(e.target.value) }, k);
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+            <label className="field">
+              Largura (px)
+              <input
+                type="range"
+                min="90"
+                max={BODY_WIDTH}
+                value={b.w}
+                onChange={(e) =>
+                  update({ w: clamp(+e.target.value, 90, BODY_WIDTH) }, "width")
+                }
+              />
+            </label>
+          </details>
+          <button className="delete" onClick={onDelete}>
+            <Trash2 size={14} />
+            Excluir região
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+}
+export function WelcomeHints({ onNewPage }: { onNewPage: () => void }) {
+  return (
+    <button className="page-add" onClick={onNewPage}>
+      <Plus size={14} /> Nova página
+    </button>
+  );
+}

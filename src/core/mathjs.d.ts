@@ -1,0 +1,36 @@
+declare module "mathjs/lib/browser/math.js" {
+  export interface Unit {
+    isUnit: true;
+    value: number;
+    dimensions: number[];
+    toNumber(unit?: string): number;
+    formatUnits(): string;
+    equalBase(other: Unit): boolean;
+  }
+  export type Scalar = number | Unit;
+  export interface MathNode {
+    type: string;
+    value?: number;
+    name?: string;
+    op?: string;
+    fn?: { name: string } | string;
+    args?: MathNode[];
+    content?: MathNode;
+    toTex(options?: { parenthesis?: string; implicit?: string }): string;
+    toJSON(): unknown;
+  }
+  interface MathEngine {
+    parse(source: string): MathNode;
+    unit(value: number, unit: string): Unit;
+    add(a: Scalar, b: Scalar): Scalar;
+    subtract(a: Scalar, b: Scalar): Scalar;
+    multiply(a: Scalar, b: Scalar): Scalar;
+    divide(a: Scalar, b: Scalar): Scalar;
+    pow(a: Scalar, b: number): Scalar;
+    unaryMinus(a: Scalar): Scalar;
+    abs(a: Scalar): Scalar;
+    sqrt(a: Scalar): Scalar;
+  }
+  const math: MathEngine;
+  export default math;
+}

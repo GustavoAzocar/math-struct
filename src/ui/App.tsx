@@ -1,0 +1,908 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  File,
+  FilePlus2,
+  FileText,
+  FolderOpen,
+  Grid2X2,
+  Image as ImageIcon,
+  Link2,
+  ListTree,
+  ListX,
+  Menu,
+  Minus,
+  PanelLeft,
+  PanelRight,
+  Plus,
+  Printer,
+  Redo2,
+  Save,
+  SquareFunction,
+  Type,
+  Undo2,
+  X,
+  ChartSpline,
+} from "lucide-react";
+import { calculate } from "../core/engine";
+import { deserialize, MAX_FILE_BYTES, validImage } from "../core/file";
+import { isTauri, openNative, saveDocument } from "../core/files";
+import {
+  blank,
+  blockHeight,
+  BODY_HEIGHT,
+  BODY_WIDTH,
+  clamp,
+  createBlock,
+  ordered,
+  PAGE_HEIGHT,
+  PAGE_WIDTH,
+  placeBlock,
+  uid,
+  type Block,
+  type BlockKind,
+  type Sheet,
+  type Worksheet,
+} from "../core/model";
+import { beam, oscillator } from "../data/examples";
+import { Inspector, kindName, WelcomeHints } from "./Inspector";
+import { PrintMath, VisualEditor } from "./MathView";
+import { Paper, type Point } from "./Paper";
+import { useDocument } from "./useDocument";
+
+type Modal = "help" | "examples" | "replace" | null;
+const instruments = [
+  { kind: "equation", name: "Equação", Icon: SquareFunction },
+  { kind: "text", name: "Texto", Icon: Type },
+  { kind: "plot", name: "Gráfico", Icon: ChartSpline },
+  { kind: "image", name: "Imagem", Icon: ImageIcon },
+  { kind: "summary", name: "Vínculo", Icon: Link2 },
+] as const;
+function problem(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+export function App() {
+  const { history, dispatch, edit, draftStatus } = useDocument(),
+    doc = history.doc;
+  const [pageId, setPageId] = useState(doc.pages[0].id),
+    [selection, setSelection] = useState(""),
+    [insp, setInsp] = useState(false);
+  const [side, setSide] = useState(() => window.innerWidth >= 850),
+    [grid, setGrid] = useState(false),
+    [fileMenu, setFileMenu] = useState(false);
+  const [modal, setModal] = useState<Modal>(null),
+    [editor, setEditor] = useState(""),
+    [mark, setMark] = useState<Point | null>(null);
+  const [zoom, setZoom] = useState(1),
+    [available, setAvailable] = useState(880),
+    [notice, setNotice] = useState("");
+  const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0],
+    pageIndex = doc.pages.indexOf(page);
+  const selected = page.blocks.find((b) => b.id === selection);
+  const results = useMemo(() => calculate(doc), [doc]);
+  const errors = [...results.values()].filter((r) => r.error).length;
+  const stage = useRef<HTMLDivElement>(null),
+    menu = useRef<HTMLDivElement>(null),
+    inputFile = useRef<HTMLInputElement>(null),
+    inputImage = useRef<HTMLInputElement>(null);
+  const imageTarget = useRef<string | null>(null),
+    path = useRef<string | null>(null),
+    saved = useRef<Worksheet>(doc);
+  const saveInProgress = useRef(false),
+    session = useRef(0);
+  const pending = useRef<(() => void) | null>(null);
+  const scale =
+    Math.max(
+      0.24,
+      Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
+    ) * zoom;
+  const editBlock = doc.pages
+    .flatMap((p) => p.blocks)
+    .find((b) => b.id === editor);
+  useEffect(() => {
+    if (!stage.current) return;
+    const observer = new ResizeObserver(([e]) =>
+      setAvailable(e.contentRect.width),
+    );
+    observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(""), 4800);
+    return () => clearTimeout(id);
+  }, [notice]);
+  useEffect(() => {
+    if (!fileMenu) return;
+    function close(e: globalThis.PointerEvent) {
+      if (!menu.current?.contains(e.target as Node)) setFileMenu(false);
+    }
+    window.addEventListener("pointerdown", close);
+    return () => window.removeEventListener("pointerdown", close);
+  }, [fileMenu]);
+  useEffect(() => {
+    document.title = doc.title + " · MathStruct";
+  }, [doc.title]);
+  function modifyPage(fn: (p: Sheet) => Sheet, group?: string) {
+    edit(
+      (d) => ({
+        ...d,
+        pages: d.pages.map((p) => (p.id === page.id ? fn(p) : p)),
+      }),
+      group,
+    );
+  }
+  function updateId(id: string, patch: Partial<Block>, group?: string) {
+    edit(
+      (d) => ({
+        ...d,
+        pages: d.pages.map((p) =>
+          p.blocks.some((b) => b.id === id)
+            ? {
+                ...p,
+                blocks: p.blocks.map((b) => {
+                  if (b.id !== id) return b;
+                  const v = { ...b, ...patch } as Block;
+                  v.w = clamp(v.w, 90, BODY_WIDTH);
+                  v.x = clamp(v.x, 0, BODY_WIDTH - v.w);
+                  v.y = clamp(
+                    v.y,
+                    0,
+                    Math.max(0, BODY_HEIGHT - blockHeight(v)),
+                  );
+                  return v;
+                }),
+              }
+            : p,
+        ),
+      }),
+      group ? id + "-" + group : undefined,
+    );
+  }
+  function choose(id: string, show = true) {
+    setSelection(id);
+    setMark(null);
+    if (show) setInsp(true);
+    if (window.innerWidth < 850) setSide(false);
+  }
+  function pageTo(p: Sheet) {
+    setPageId(p.id);
+    setSelection("");
+    setMark(null);
+    if (window.innerWidth < 850) setSide(false);
+    stage.current?.scrollTo({ top: 0 });
+  }
+  function jump(id: string) {
+    const p = doc.pages.find((p) => p.blocks.some((b) => b.id === id));
+    if (!p) return;
+    setPageId(p.id);
+    choose(id);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          '.editor-paper [data-region="' + CSS.escape(id) + '"]',
+        )
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" }),
+    );
+  }
+  function reset(next: Worksheet, location: string | null = null) {
+    session.current++;
+    dispatch({ type: "reset", doc: next });
+    saved.current = next;
+    path.current = location;
+    setPageId(next.pages[0].id);
+    setSelection("");
+    setEditor("");
+    setMark(null);
+    setInsp(false);
+    setModal(null);
+    stage.current?.scrollTo({ top: 0 });
+  }
+  function replace(action: () => void) {
+    setFileMenu(false);
+    if (saved.current !== doc) {
+      pending.current = action;
+      setModal("replace");
+    } else action();
+  }
+  function addPage() {
+    if (doc.pages.length >= 60) {
+      setNotice("Limite de 60 páginas atingido.");
+      return;
+    }
+    const p: Sheet = {
+      id: uid(),
+      name: "Página " + (doc.pages.length + 1),
+      blocks: [],
+    };
+    edit((d) => ({ ...d, pages: [...d.pages, p] }));
+    pageTo(p);
+    setInsp(true);
+  }
+  function orderPage(dir: number) {
+    const target = pageIndex + dir;
+    if (target < 0 || target >= doc.pages.length) return;
+    edit((d) => {
+      const pages = [...d.pages];
+      pages.splice(target, 0, pages.splice(pageIndex, 1)[0]);
+      return { ...d, pages };
+    });
+  }
+  function removePage() {
+    if (doc.pages.length < 2) return;
+    const next = doc.pages[pageIndex === 0 ? 1 : pageIndex - 1];
+    edit((d) => ({ ...d, pages: d.pages.filter((p) => p.id !== page.id) }));
+    pageTo(next);
+  }
+  function add(
+    kind: BlockKind,
+    point: Point | null = mark,
+    extra: Partial<Block> = {},
+  ) {
+    if (doc.pages.reduce((n, p) => n + p.blocks.length, 0) >= 650) {
+      setNotice("Limite de 650 regiões atingido.");
+      return;
+    }
+    let b = {
+      ...createBlock(kind, point?.x ?? 0, point?.y ?? 0),
+      ...extra,
+    } as Block;
+    if (!point) b = placeBlock(page, b);
+    const overlap = page.blocks.some(
+      (c) =>
+        c.x < b.x + b.w &&
+        b.x < c.x + c.w &&
+        c.y < b.y + blockHeight(b) &&
+        b.y < c.y + blockHeight(c),
+    );
+    if (!point && overlap) {
+      if (doc.pages.length >= 60) {
+        setNotice("Escolha uma posição livre na folha.");
+        return;
+      }
+      b = { ...b, x: 0, y: 0 };
+      const p = {
+        id: uid(),
+        name: "Página " + (doc.pages.length + 1),
+        blocks: [b],
+      };
+      edit((d) => ({ ...d, pages: [...d.pages, p] }));
+      pageTo(p);
+    } else modifyPage((p) => ({ ...p, blocks: [...p.blocks, b] }));
+    choose(b.id);
+    if (b.kind === "equation" && !b.source) setEditor(b.id);
+    return b.id;
+  }
+  function remove() {
+    if (selected) {
+      modifyPage((p) => ({
+        ...p,
+        blocks: p.blocks.filter((b) => b.id !== selected.id),
+      }));
+      setSelection("");
+    }
+  }
+  function openEditor(id: string) {
+    const b = page.blocks.find((v) => v.id === id);
+    if (!b) return;
+    choose(id);
+    if (b.kind === "equation") setEditor(id);
+    if (b.kind === "summary" && b.target) jump(b.target);
+  }
+  async function save(asCopy = false) {
+    setFileMenu(false);
+    if (saveInProgress.current) return;
+    saveInProgress.current = true;
+    const origin = session.current;
+    try {
+      const reply = await saveDocument(doc, path.current, asCopy);
+      if (reply.saved && origin === session.current) {
+        path.current = reply.path;
+        saved.current = doc;
+        setNotice("Arquivo .mathstruct salvo.");
+      }
+    } catch (e) {
+      setNotice(problem(e));
+    } finally {
+      saveInProgress.current = false;
+    }
+  }
+  async function open() {
+    setFileMenu(false);
+    if (!isTauri()) {
+      inputFile.current?.click();
+      return;
+    }
+    try {
+      const f = await openNative();
+      if (f) replace(() => reset(f.doc, f.path));
+    } catch (e) {
+      setNotice(problem(e));
+    }
+  }
+  async function readFile(file?: globalThis.File) {
+    if (!file) return;
+    try {
+      if (file.size > MAX_FILE_BYTES)
+        throw new Error("O arquivo excede 16 MiB.");
+      const next = deserialize(await file.text());
+      replace(() => reset(next));
+    } catch (e) {
+      setNotice(problem(e));
+    }
+  }
+  function pickImage(id: string | null) {
+    imageTarget.current = id;
+    inputImage.current?.click();
+  }
+  async function readImage(file?: globalThis.File) {
+    if (!file) return;
+    try {
+      if (
+        !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
+        file.size > 4 * 1024 * 1024
+      )
+        throw new Error("Escolha PNG, JPEG ou WebP com até 4 MiB.");
+      const url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Falha ao ler a imagem."));
+        reader.readAsDataURL(file);
+      });
+      if (!validImage(url)) throw new Error("Imagem inválida.");
+      const img = new globalThis.Image();
+      img.src = url;
+      await img.decode();
+      if (imageTarget.current) updateId(imageTarget.current, { src: url });
+      else
+        add("image", mark, {
+          src: url,
+          height: clamp((300 * img.naturalHeight) / img.naturalWidth, 35, 500),
+        });
+    } catch (e) {
+      setNotice(problem(e));
+    }
+  }
+  function print() {
+    setFileMenu(false);
+    window.print();
+  }
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      const control = e.ctrlKey || e.metaKey,
+        k = e.key.toLowerCase();
+      const writing = e
+        .composedPath()
+        .some(
+          (n) =>
+            n instanceof HTMLElement &&
+            (["INPUT", "TEXTAREA", "SELECT", "MATH-FIELD"].includes(
+              n.tagName,
+            ) ||
+              n.isContentEditable),
+        );
+      if (k === "escape") {
+        setFileMenu(false);
+        setModal(null);
+        setEditor("");
+        setMark(null);
+        return;
+      }
+      if (editor || modal) return;
+      if (control && k === "s") {
+        e.preventDefault();
+        void save(e.shiftKey);
+        return;
+      }
+      if (control && k === "o") {
+        e.preventDefault();
+        void open();
+        return;
+      }
+      if (control && k === "p") {
+        e.preventDefault();
+        print();
+        return;
+      }
+      if (writing) return;
+      if (control && (k === "z" || k === "y")) {
+        e.preventDefault();
+        dispatch({ type: k === "y" || e.shiftKey ? "redo" : "undo" });
+        return;
+      }
+      if (k === "delete" && selected) {
+        e.preventDefault();
+        remove();
+        return;
+      }
+      if (
+        !control &&
+        !e.altKey &&
+        mark &&
+        (e.key.length === 1 || e.key === "Enter")
+      ) {
+        e.preventDefault();
+        const id = add("equation", mark, {
+          source: e.key === "Enter" ? "" : e.key,
+        });
+        if (id) setEditor(id);
+      }
+    }
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  });
+  const chooseExample = (fn: () => Worksheet) => {
+    setModal(null);
+    replace(() => reset(fn()));
+  };
+  return (
+    <div className="app" onBlurCapture={() => dispatch({ type: "end" })}>
+      <header className="app-header">
+        <div className="brand">
+          <img src={import.meta.env.BASE_URL + "mark.svg"} alt="" />
+          <span>
+            Math<strong>Struct</strong>
+          </span>
+        </div>
+        <span className="brand-divider" />
+        <span className="ecosystem">OpenStruct</span>
+        <div className="doc-tab">
+          <FileText size={15} />
+          <span>
+            {doc.title}
+            <span className="extension">.mathstruct</span>
+          </span>
+        </div>
+        <div className="header-actions">
+          <button className="save-button" onClick={() => void save()}>
+            <Save size={15} />
+            <span>Salvar</span>
+          </button>
+          <button className="primary" onClick={print}>
+            <Printer size={16} />
+            <span>Exportar PDF</span>
+          </button>
+        </div>
+      </header>
+      <nav className="toolbar" aria-label="Ferramentas da folha">
+        <div className="file-menu" ref={menu}>
+          <button
+            className={fileMenu ? "active" : ""}
+            onClick={() => setFileMenu(!fileMenu)}
+            aria-expanded={fileMenu}
+          >
+            <Menu size={16} />
+            Arquivo
+            <ChevronDown size={12} />
+          </button>
+          {fileMenu && (
+            <div className="dropdown">
+              <button onClick={() => replace(() => reset(blank()))}>
+                <FilePlus2 />
+                Novo documento
+              </button>
+              <button onClick={() => void open()}>
+                <FolderOpen />
+                Abrir arquivo…
+              </button>
+              <button onClick={() => void save(true)}>
+                <Save />
+                Salvar como…
+              </button>
+              <button
+                onClick={() => {
+                  setFileMenu(false);
+                  setModal("examples");
+                }}
+              >
+                <BookOpen />
+                Abrir exemplo…
+              </button>
+              <button onClick={print}>
+                <Printer />
+                Imprimir / PDF
+              </button>
+            </div>
+          )}
+        </div>
+        <i className="rule" />
+        <div className="tool-pair">
+          <button
+            aria-label="Desfazer"
+            title="Desfazer (Ctrl+Z)"
+            disabled={!history.past.length}
+            onClick={() => dispatch({ type: "undo" })}
+          >
+            <Undo2 size={16} />
+          </button>
+          <button
+            aria-label="Refazer"
+            title="Refazer (Ctrl+Shift+Z)"
+            disabled={!history.future.length}
+            onClick={() => dispatch({ type: "redo" })}
+          >
+            <Redo2 size={16} />
+          </button>
+        </div>
+        <i className="rule" />
+        {instruments.map(({ kind, name, Icon }) => (
+          <button
+            key={kind}
+            title={"Inserir " + name.toLowerCase()}
+            aria-label={"Inserir " + name.toLowerCase()}
+            onClick={() => (kind === "image" ? pickImage(null) : add(kind))}
+          >
+            <Icon size={16} />
+            <span>{name}</span>
+          </button>
+        ))}
+        <div className="toolbar-end">
+          <button
+            aria-label="Alternar navegador"
+            title="Navegador"
+            className={side ? "on" : ""}
+            onClick={() => setSide(!side)}
+          >
+            <PanelLeft size={16} />
+          </button>
+          <button
+            aria-label="Alternar inspetor"
+            title="Inspetor"
+            className={insp ? "on" : ""}
+            onClick={() => setInsp(!insp)}
+          >
+            <PanelRight size={16} />
+          </button>
+        </div>
+      </nav>
+      <main className="workspace">
+        {side && (
+          <aside className="sidebar">
+            <div className="panel-head">
+              <h2>
+                <ListTree size={15} />
+                Navegador
+              </h2>
+              <button
+                className="icon"
+                title="Ocultar navegador"
+                aria-label="Ocultar navegador"
+                onClick={() => setSide(false)}
+              >
+                <PanelLeft size={14} />
+              </button>
+            </div>
+            <div className="nav-body">
+              <div className="nav-section">
+                Páginas <span>{doc.pages.length}</span>
+              </div>
+              <div className="page-list">
+                {doc.pages.map((p, i) => (
+                  <button
+                    className={p.id === page.id ? "current" : ""}
+                    key={p.id}
+                    onClick={() => {
+                      pageTo(p);
+                      setInsp(true);
+                    }}
+                  >
+                    <FileText size={15} />
+                    <span>{p.name}</span>
+                    <small>{String(i + 1).padStart(2, "0")}</small>
+                  </button>
+                ))}
+              </div>
+              <WelcomeHints onNewPage={addPage} />
+              <div className="nav-section outline-head">Nesta página</div>
+              <div className="outline-list">
+                {ordered(page)
+                  .filter(
+                    (b) =>
+                      (b.kind === "text" && b.style === "heading") ||
+                      b.kind === "plot" ||
+                      b.kind === "summary",
+                  )
+                  .map((b) => (
+                    <button
+                      key={b.id}
+                      onClick={() => jump(b.id)}
+                      className={selection === b.id ? "current" : ""}
+                    >
+                      {b.kind === "plot" ? (
+                        <ChartSpline size={14} />
+                      ) : b.kind === "summary" ? (
+                        <Link2 size={14} />
+                      ) : (
+                        <span className="hash">#</span>
+                      )}
+                      <span>
+                        {b.kind === "text"
+                          ? b.text
+                          : b.label || kindName[b.kind]}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+              <div className="nav-section outline-head">Exemplos</div>
+              <button
+                className="example-link"
+                onClick={() => chooseExample(beam)}
+              >
+                <BookOpen size={15} />
+                Viga biapoiada
+              </button>
+              <button
+                className="example-link"
+                onClick={() => chooseExample(oscillator)}
+              >
+                <Activity size={15} />
+                Oscilador amortecido
+              </button>
+            </div>
+            <button className="help-link" onClick={() => setModal("help")}>
+              <CircleHelp size={16} />
+              Atalhos e ajuda
+              <ChevronRight size={13} />
+            </button>
+          </aside>
+        )}
+        <section className="desk">
+          <div className="desk-bar">
+            <span>
+              <File size={14} />
+              Página {pageIndex + 1} de {doc.pages.length}
+            </span>
+            <div>
+              <button
+                className={grid ? "active" : ""}
+                title="Grade"
+                aria-label="Alternar grade"
+                aria-pressed={grid}
+                onClick={() => setGrid(!grid)}
+              >
+                <Grid2X2 size={15} />
+              </button>
+              <i className="rule" />
+              <button
+                aria-label="Diminuir zoom"
+                disabled={zoom <= 0.6}
+                onClick={() =>
+                  setZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))
+                }
+              >
+                <Minus size={14} />
+              </button>
+              <button
+                className="zoom"
+                title="Ajustar à largura"
+                onClick={() => setZoom(1)}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <button
+                aria-label="Aumentar zoom"
+                disabled={zoom >= 1.8}
+                onClick={() =>
+                  setZoom((z) => Math.min(1.8, Math.round((z + 0.1) * 10) / 10))
+                }
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          </div>
+          <div className="stage" ref={stage}>
+            <div
+              className="paper-frame editor-paper"
+              style={{ width: PAGE_WIDTH * scale, height: PAGE_HEIGHT * scale }}
+            >
+              <Paper
+                doc={doc}
+                page={page}
+                index={pageIndex}
+                results={results}
+                selected={selection}
+                grid={grid}
+                mark={mark}
+                scale={scale}
+                onSelect={choose}
+                onEdit={openEditor}
+                onMove={(id, x, y) => updateId(id, { x, y })}
+                onMark={(p) => {
+                  setSelection("");
+                  setMark(p);
+                }}
+                onInsert={(p) => add("equation", p)}
+                onJump={jump}
+              />
+            </div>
+          </div>
+        </section>
+        {insp && (
+          <Inspector
+            doc={doc}
+            page={page}
+            block={selected}
+            results={results}
+            update={(patch, g) => selected && updateId(selected.id, patch, g)}
+            onOrder={orderPage}
+            onRemovePage={removePage}
+            onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
+            onPage={(name) => modifyPage((p) => ({ ...p, name }), "page-title")}
+            onEdit={() => selected && openEditor(selected.id)}
+            onImage={() => selected && pickImage(selected.id)}
+            onDelete={remove}
+            onJump={jump}
+            onClose={() => setInsp(false)}
+            onSummary={(id) =>
+              add("summary", null, {
+                target: id,
+                label: selected?.label || "Resultado vinculado",
+              })
+            }
+          />
+        )}
+      </main>
+      <footer className="status">
+        <span className={errors ? "bad-status" : "good-status"}>
+          {errors ? <ListX size={14} /> : <CheckCircle2 size={14} />}{" "}
+          {errors ? errors + " região(ões) com erro" : "Cálculos atualizados"}
+        </span>
+        <span className="status-count">{page.blocks.length} regiões</span>
+        <span className="draft-status">{draftStatus}</span>
+        <span>v0.1.0</span>
+      </footer>
+      <input
+        type="file"
+        className="hidden"
+        aria-label="Abrir documento MathStruct"
+        ref={inputFile}
+        accept=".mathstruct,.json"
+        onChange={(e) => {
+          void readFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      <input
+        type="file"
+        className="hidden"
+        aria-label="Carregar imagem"
+        ref={inputImage}
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          void readImage(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+          <button aria-label="Fechar aviso" onClick={() => setNotice("")}>
+            <X size={14} />
+          </button>
+        </div>
+      )}
+      {editBlock?.kind === "equation" && (
+        <VisualEditor
+          source={editBlock.source}
+          onClose={() => setEditor("")}
+          onApply={(source) => {
+            updateId(editBlock.id, { source });
+            setEditor("");
+          }}
+        />
+      )}
+      {modal && (
+        <div
+          className="scrim"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setModal(null);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              modal === "help"
+                ? "Ajuda"
+                : modal === "examples"
+                  ? "Exemplos"
+                  : "Trocar documento"
+            }
+            className="dialog"
+          >
+            <div className="dialog-title">
+              <h2>
+                {modal === "help"
+                  ? "Atalhos e ajuda"
+                  : modal === "examples"
+                    ? "Folhas de exemplo"
+                    : "Trocar de documento?"}
+              </h2>
+              <button aria-label="Fechar" onClick={() => setModal(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            {modal === "examples" ? (
+              <div className="example-cards">
+                <button onClick={() => chooseExample(beam)}>
+                  <BookOpen />
+                  Viga biapoiada
+                  <ChevronRight />
+                </button>
+                <button onClick={() => chooseExample(oscillator)}>
+                  <Activity />
+                  Oscilador amortecido
+                  <ChevronRight />
+                </button>
+              </div>
+            ) : modal === "replace" ? (
+              <>
+                <p>
+                  Há alterações desde o último arquivo salvo. Ao trocar de
+                  documento, o novo rascunho ocupará o lugar do atual.
+                </p>
+                <div className="dialog-actions">
+                  <button onClick={() => setModal(null)}>
+                    Continuar editando
+                  </button>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      setModal(null);
+                      pending.current?.();
+                      pending.current = null;
+                    }}
+                  >
+                    Trocar documento
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p>
+                  Clique em uma área livre e comece a digitar. Um duplo clique
+                  abre o editor matemático. Arraste a alça de uma região para
+                  reposicioná-la.
+                </p>
+                <dl className="shortcuts">
+                  {[
+                    ["Ctrl + S", "Salvar o arquivo"],
+                    ["Ctrl + O", "Abrir uma folha"],
+                    ["Ctrl + P", "Imprimir ou salvar PDF"],
+                    ["Ctrl + Z", "Desfazer"],
+                    ["Ctrl + Shift + Z", "Refazer"],
+                    ["Delete", "Excluir a região selecionada"],
+                  ].map(([k, v]) => (
+                    <div key={k}>
+                      <dt>{v}</dt>
+                      <dd>
+                        <kbd>{k}</kbd>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="hint">
+                  As contas seguem as páginas de cima para baixo e, na mesma
+                  linha, da esquerda para a direita. Use um vínculo para
+                  apresentar um resultado em outra página.
+                </p>
+              </>
+            )}
+          </section>
+        </div>
+      )}
+      <PrintMath.Provider value={true}>
+        <div className="print-pages" aria-hidden="true">
+          {doc.pages.map((p, i) => (
+            <Paper key={p.id} doc={doc} page={p} index={i} results={results} />
+          ))}
+        </div>
+      </PrintMath.Provider>
+    </div>
+  );
+}
