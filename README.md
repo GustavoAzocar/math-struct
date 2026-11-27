@@ -49,7 +49,7 @@ O identificador desktop é `br.com.openstruct.mathstruct`. A configuração do W
 | Folha, gráficos, editor, impressão e navegação | [src/ui](src/ui) |
 | Documentos didáticos | [src/data](src/data) |
 | Integração nativa e salvamento com troca atômica | [src-tauri](src-tauri) |
-| Especificação e tarefas | [Formato do documento](docs/FORMATO.md) · [30 tarefas do MVP](docs/MVP.md) |
+| Especificação e tarefas | [Formato do documento](docs/FORMATO.md) · [40 tarefas do MVP, em ordem de desenvolvimento](docs/MVP.md) |
 
 ```sh
 npm run check
