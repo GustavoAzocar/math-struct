@@ -452,7 +452,11 @@ export function FreeCanvas({
       onPointerUpCapture={endPan}
       onPointerCancel={endPan}
       onGotPointerCapture={(e) => {
-        if ((e.target as Element).matches(".drag, .resize, .free-body"))
+        if (
+          (e.target as Element).matches(
+            ".drag, .resize, .free-body, .layout-guide",
+          )
+        )
           regionGesture.current = e.pointerId;
       }}
       onLostPointerCapture={(e) => {
@@ -543,6 +547,7 @@ export function FreeCanvas({
             className="free-body"
             blocks={visible}
             selectionBlocks={blocks}
+            layoutViewport={{ left, top, right, bottom }}
             origin={origin}
             scale={scale}
           />

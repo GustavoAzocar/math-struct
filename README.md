@@ -37,6 +37,14 @@ Arraste a alça esquerda de qualquer região selecionada para mover o grupo. As 
 
 Em um editor de texto, a seleção de regiões é colada como texto legível. Dentro da fórmula, selecione o trecho desejado para copiar, por exemplo, só o numerador de uma fração. Os editores de texto e matemática usam seus próprios atalhos de seleção e área de transferência.
 
+### Alinhar, distribuir e ajustar espaço
+
+Abra **Organizar** para alinhar duas ou mais regiões pelas bordas esquerda/direita/topo/base ou pelos centros. Os comandos usam o retângulo total da seleção como referência e medem a apresentação real em escala lógica, inclusive texto quebrado, fórmulas e regiões fora da tela. **Distribuir horizontalmente/verticalmente** exige pelo menos três regiões: mantém os extremos e iguala os espaços livres entre as bordas. Quando não há espaço suficiente, o comando pede que os extremos sejam afastados. A grade não arredonda estes comandos. Cada operação é uma edição única; os cálculos acompanham a nova ordem espacial.
+
+Para inserir espaço entre linhas, informe a **Linha Y** e o **Espaço**, em pixels lógicos, ou clique no vazio e use **Usar ponto de inserção**. São movidas todas as regiões com o topo na linha ou abaixo dela, preservando X e a distância entre elas; as que começam acima ficam fixas. **Retirar espaço…** mostra contornos na posição prevista, avisa sobre sobreposições entre regiões movidas e fixas e sobre mudanças na ordem de cálculo. Confira a prévia e use **Aplicar retirada** ou **Cancelar retirada**. Editar a memória invalida a prévia; Esc também a cancela. Nenhuma retirada desloca regiões para coordenadas negativas.
+
+**Mostrar réguas** oferece px, mm, cm ou polegadas (conversão do documento: 96 px = 1 pol = 25,4 mm). A unidade da régua não altera o documento nem as unidades físicas das equações. Adicione guias verticais/horizontais no ponto de inserção, na região ativa ou na área visível. Arraste a linha ou use setas (Shift: 8 px); Delete remove a guia em foco. **Alinhar à guia** usa a borda esquerda/topo e a última guia da direção escolhida. Réguas e guias acompanham zoom/rolagem, são auxiliares da sessão, não são gravadas no arquivo e não aparecem na impressão. Movê-las não altera o histórico da memória.
+
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 
 O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra as quebras A4 separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A impressão usa as folhas da vista **Páginas** e recorta as regiões que ultrapassam suas margens físicas. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
