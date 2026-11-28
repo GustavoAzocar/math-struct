@@ -23,7 +23,7 @@ Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execut
 2. Digite `L := 600 cm` e confira o retorno a 54 kN·m. Na equação do momento, ative **Mostrar substituição** e clique em uma das definições usadas para conferir sua origem.
 3. Dê dois cliques em uma equação para abrir o editor matemático. Outra opção é clicar em um espaço livre e começar a digitar. A área cresce para a direita e para baixo à medida que você rola. Arraste a alça esquerda para mover uma região e a direita para mudar a largura. O navegador localiza qualquer região do documento.
 4. Selecione **Páginas**, crie uma página, insira **Vínculo** e escolha a equação do momento. Selecione o título da página no navegador e use **Subir página** para transformá-la na capa. O vínculo leva à equação em outra página.
-5. **Salvar** grava um arquivo `.mathstruct`. **Arquivo → Abrir arquivo** restaura a memória. **Exportar PDF** abre a impressão do sistema. Selecione o destino PDF, o papel e a orientação configurados em **Papel e quebras**, escala de 100% e desative cabeçalhos do navegador quando oferecidos.
+5. **Salvar** grava um arquivo `.mathstruct`. **Arquivo → Abrir arquivo** restaura a memória. **Exportar PDF** abre a prévia. Confira as páginas e clique em **Imprimir ou salvar PDF**. Selecione o destino PDF, o papel e a orientação configurados em **Papel e quebras**, escala de 100% e desative cabeçalhos do navegador quando oferecidos.
 
 Na **Área livre**, arraste com a ferramenta **Mão** ou com o botão central do mouse para percorrer a memória. Use **Ctrl** (ou **⌘**) com a roda para aproximar um símbolo sob o ponteiro. Com o teclado, **Ctrl/⌘ + mais ou menos** aplica zoom no foco e as **setas** rolam a área quando não há regiões selecionadas. **Enquadrar conteúdo** (`Alt+1`) mostra todas as regiões. **Voltar à seleção** (`Alt+2`) centraliza a região e recupera o zoom que você usava antes de enquadrar. O botão **1:1** restaura 100%.
 
@@ -53,6 +53,8 @@ Em um editor de texto, a seleção de regiões é colada como texto legível. De
 
 Em **Papel e quebras**, escolha A4, A3 ou Carta, retrato/paisagem e as quatro margens em milímetros. As alterações atualizam Limites, Páginas e o tamanho de papel enviado à impressão. O modelo mantém a reserva de cabeçalho e rodapé dos documentos antigos. Margens que deixam menos de 90 px de conteúdo são recusadas.
 
+Na prévia de **Exportar PDF**, escolha todo o conteúdo ou delimite um retângulo por X, Y, largura e altura em pixels lógicos. Em **Manter 100%**, regiões que atravessam uma margem continuam na folha seguinte. **Ajustar à largura** reduz o conteúdo largo para uma coluna. Leia as páginas da esquerda para a direita e depois de cima para baixo. Os botões de página permitem conferir os recortes. Para emitir apenas algumas folhas, informe números ou intervalos como `2-3, 5`. Cada plano admite até 256 páginas.
+
 Informe uma coordenada **Y** para inserir uma quebra. Selecione uma quebra existente para movê-la ou removê-la. Em **Limites**, também é possível arrastar a linha (Esc cancela) ou usar ↑/↓ (Shift: 10 px). Cada gesto entra no histórico e pode ser desfeito/refeito. Estas operações mudam apenas a projeção de impressão: nenhuma região é deslocada. A origem Y=0 é fixa. Os comandos antigos **Subir/Descer/Excluir página**, no inspetor, continuam operando sobre a página e seu conteúdo.
 
 A projeção atual usa as faixas das quebras manuais. Conteúdo além do papel continua disponível em Área livre/Limites; selecionar uma região que ultrapassa a área útil mostra um aviso em Páginas. A paginação automática em ambos os eixos e o ajuste à largura são previstos na MS-37.
@@ -67,7 +69,7 @@ Para inserir espaço entre linhas, informe a **Linha Y** e o **Espaço**, em pix
 
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 
-O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra a configuração de papel e as quebras separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A impressão usa as folhas da vista **Páginas** e recorta as regiões que ultrapassam suas margens físicas. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
+O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra a configuração de papel e as quebras separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A exportação pagina o conteúdo nas duas direções, respeitando margens e quebras. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
 
 ## Cálculo e revisão
 
@@ -105,4 +107,4 @@ npm run test:e2e
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 ```
 
-Os testes verificam resultados analíticos da viga e do oscilador, unidades incompatíveis, escopo, edição visual, arquivos e impressão em diferentes formatos. O motor consome as operações permitidas de math.js. MathLive cuida da escrita e apresentação. A interface é React com TypeScript e Vite. O código do MathStruct usa a [licença MIT](LICENSE).
+Os testes de exportação no navegador usam o executável `pdftotext` (Poppler) para conferir o texto de cada página do PDF. Os testes verificam resultados analíticos da viga e do oscilador, unidades incompatíveis, escopo, edição visual, arquivos e impressão em diferentes formatos. O motor consome as operações permitidas de math.js. MathLive cuida da escrita e apresentação. A interface é React com TypeScript e Vite. O código do MathStruct usa a [licença MIT](LICENSE).

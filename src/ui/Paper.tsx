@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useState,
   useLayoutEffect,
@@ -24,13 +25,14 @@ import {
   type Equation,
   type Point,
 } from "../core/model";
+import type { PrintTile } from "../core/printPlan";
 import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
-import { MathView, VisualEditor } from "./MathView";
+import { MathView, PrintMath, VisualEditor } from "./MathView";
 import {
   TextEditor,
   textRange,
@@ -66,6 +68,7 @@ export interface RegionProps {
   onJump?: (id: string) => void;
 }
 interface Props extends RegionProps {
+  projection?: { tile: PrintTile; scale: number; total: number };
   doc: Worksheet;
   page: Sheet;
   index: number;
@@ -156,10 +159,10 @@ export function RegionLayer({
   blocks: readonly Block[];
   origin: Point;
 }) {
-  // In the free view project positions before applying CSS limits. Paged sheets
-  // already scale the enclosing paper as a whole.
+  // Scale logical coordinates before the browser clamps very distant CSS positions.
   const factor = projected ? scale : 1;
-  const compact = projected && scale < 0.08;
+  const printMath = useContext(PrintMath);
+  const compact = projected && !printMath && scale < 0.08;
   const body = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
   const cleanup = useRef<(() => void) | null>(null);
@@ -758,7 +761,7 @@ export function RegionLayer({
   );
 }
 
-export function Paper({ doc, page, index, ...actions }: Props) {
+export function Paper({ doc, page, index, projection, ...actions }: Props) {
   const g = page.geometry;
   const height = page.contentHeight;
   return (
@@ -788,25 +791,49 @@ export function Paper({ doc, page, index, ...actions }: Props) {
         </div>
         <h1>{page.name}</h1>
       </div>
-      <RegionLayer
-        {...actions}
-        className="page-body"
-        origin={{ x: 0, y: page.startY }}
-        layoutViewport={{
-          left: 0,
-          top: page.startY,
-          right: g.bodyWidth,
-          bottom: page.startY + height,
-        }}
-        blocks={page.blocks}
-      />
+      {projection ? (
+        <div
+          className="page-body"
+          style={{
+            right: "auto",
+            width: projection.tile.width * projection.scale,
+            height: projection.tile.height * projection.scale,
+            overflow: "hidden",
+          }}
+        >
+          <RegionLayer
+            className="print-content"
+            projected
+            scale={projection.scale}
+            blocks={page.blocks}
+            results={actions.results}
+            origin={projection.tile}
+          />
+        </div>
+      ) : (
+        <RegionLayer
+          {...actions}
+          className="page-body"
+          origin={{ x: 0, y: page.startY }}
+          layoutViewport={{
+            left: 0,
+            top: page.startY,
+            right: g.bodyWidth,
+            bottom: page.startY + height,
+          }}
+          blocks={page.blocks}
+        />
+      )}
       <footer className="sheet-footer">
         <span>
           <Sigma size={12} /> {doc.title}
         </span>
         <span>
           {String(index + 1).padStart(2, "0")} /{" "}
-          {String(doc.print.breaks.length).padStart(2, "0")}
+          {String(projection?.total ?? doc.print.breaks.length).padStart(
+            2,
+            "0",
+          )}
         </span>
       </footer>
     </article>

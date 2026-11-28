@@ -237,7 +237,9 @@ test("PDF usa o formato e a orientação da mesma projeção", async ({ page }) 
     // Chromium quantizes CSS paper dimensions when converting to PDF points.
     expect(Math.abs(Number(box![1]) - w)).toBeLessThan(1);
     expect(Math.abs(Number(box![2]) - h)).toBeLessThan(1);
-    expect(pdf.toString("latin1").match(/\/Type \/Page\b/g)).toHaveLength(1);
+    expect(pdf.toString("latin1").match(/\/Type \/Page\b/g)).toHaveLength(
+      paper === "A3" ? 1 : 2,
+    );
   }
 });
 
