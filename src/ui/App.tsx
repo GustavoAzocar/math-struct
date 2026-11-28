@@ -4,6 +4,7 @@ import {
   Activity,
   BookOpen,
   CheckCircle2,
+  CopyPlus,
   ChevronDown,
   ChevronRight,
   CircleHelp,
@@ -36,7 +37,7 @@ import {
 import { calculate } from "../core/engine";
 import {
   deserialize,
-  serialize,
+  type RegionTransfer,
   MAX_FILE_BYTES,
   validImage,
 } from "../core/file";
@@ -68,6 +69,12 @@ import { PrintMath, VisualEditor } from "./MathView";
 import { Paper, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
 import { moveRegions } from "./selection";
+import {
+  copyRegions,
+  readRegions,
+  topLeft,
+  writeRegions,
+} from "./regionClipboard";
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
@@ -81,6 +88,16 @@ const instruments = [
 ] as const;
 function problem(e: unknown) {
   return e instanceof Error ? e.message : String(e);
+}
+function isEditorEvent(e: Event) {
+  return e
+    .composedPath()
+    .some(
+      (n) =>
+        n instanceof HTMLElement &&
+        (["INPUT", "TEXTAREA", "SELECT", "MATH-FIELD"].includes(n.tagName) ||
+          n.isContentEditable),
+    );
 }
 export function App() {
   const { history, dispatch, edit, draftStatus } = useDocument(),
@@ -396,6 +413,33 @@ export function App() {
     edit((d) => ({ ...d, blocks: d.blocks.filter((b) => !ids.has(b.id)) }));
     setSelection("");
   }
+  function selectedRegions() {
+    const ids = new Set(liveSelection);
+    return blocks.filter((b) => ids.has(b.id));
+  }
+  function insertCopies(source: RegionTransfer, at?: Point) {
+    try {
+      const copies = copyRegions(doc, source, at);
+      if (!copies.length) return;
+      const first = topLeft(copies);
+      // The next paste must see this selection, position and capacity even in a burst of events.
+      flushSync(() => {
+        edit((d) => ({ ...d, blocks: [...d.blocks, ...copies] }));
+        selectMany(copies.map((b) => b.id));
+        setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, first.y)].id);
+      });
+      if (free) revealRegion(first);
+      if (copies.some((b) => b.kind === "summary" && b.missingTarget))
+        setNotice(
+          "Há vínculos sem origem. Selecione a equação de origem no inspetor de cada vínculo.",
+        );
+    } catch (error) {
+      setNotice(problem(error));
+    }
+  }
+  function duplicate() {
+    insertCopies({ documentId: doc.documentId, blocks: selectedRegions() });
+  }
   function moveSelected(
     ids: readonly string[],
     dx: number,
@@ -417,10 +461,12 @@ export function App() {
     saveInProgress.current = true;
     const origin = session.current;
     try {
-      const reply = await saveDocument(doc, path.current, asCopy);
+      const snapshot = asCopy ? { ...doc, documentId: uid() } : doc;
+      const reply = await saveDocument(snapshot, path.current, asCopy);
       if (reply.saved && origin === session.current) {
         path.current = reply.path;
-        saved.current = doc;
+        saved.current = snapshot;
+        if (asCopy) dispatch({ type: "saveAs", source: doc, copy: snapshot });
         setNotice("Arquivo .mathstruct salvo.");
       }
     } catch (e) {
@@ -510,16 +556,7 @@ export function App() {
     function keys(e: KeyboardEvent) {
       const control = e.ctrlKey || e.metaKey,
         k = e.key.toLowerCase();
-      const writing = e
-        .composedPath()
-        .some(
-          (n) =>
-            n instanceof HTMLElement &&
-            (["INPUT", "TEXTAREA", "SELECT", "MATH-FIELD"].includes(
-              n.tagName,
-            ) ||
-              n.isContentEditable),
-        );
+      const writing = isEditorEvent(e);
       if (k === "escape") {
         setFileMenu(false);
         setModal(null);
@@ -568,6 +605,18 @@ export function App() {
       if (control && !e.altKey && k === "a") {
         e.preventDefault();
         selectMany(blocks.map((b) => b.id));
+        return;
+      }
+      if (
+        control &&
+        !e.altKey &&
+        !e.shiftKey &&
+        k === "d" &&
+        liveSelection.length &&
+        window.getSelection()?.isCollapsed
+      ) {
+        e.preventDefault();
+        if (!e.repeat) duplicate();
         return;
       }
       const directions: Record<string, Point> = {
@@ -619,79 +668,59 @@ export function App() {
     };
   });
   useEffect(() => {
-    const mime = "application/x-mathstruct-regions+json";
-    function editing(e: ClipboardEvent) {
-      return (
-        editor ||
-        modal ||
-        e
-          .composedPath()
-          .some(
-            (n) =>
-              n instanceof HTMLElement &&
-              (["INPUT", "TEXTAREA", "SELECT", "MATH-FIELD"].includes(
-                n.tagName,
-              ) ||
-                n.isContentEditable),
-          )
-      );
-    }
     function copy(e: ClipboardEvent) {
       if (
-        editing(e) ||
+        editor ||
+        modal ||
+        isEditorEvent(e) ||
         e.defaultPrevented ||
         !window.getSelection()?.isCollapsed ||
         !e.clipboardData ||
         !liveSelection.length
       )
         return;
-      const ids = new Set(liveSelection);
-      const data = serialize({
-        ...doc,
-        blocks: doc.blocks.filter((b) => ids.has(b.id)),
-      });
-      e.clipboardData.setData(mime, data);
-      e.clipboardData.setData("text/plain", data);
       e.preventDefault();
-      if (e.type === "cut") remove();
+      try {
+        writeRegions(e.clipboardData, doc, selectedRegions());
+        if (e.type === "cut") remove();
+      } catch (error) {
+        setNotice(problem(error));
+      }
     }
     function paste(e: ClipboardEvent) {
-      if (editing(e) || e.defaultPrevented || !e.clipboardData) return;
-      const data =
-        e.clipboardData.getData(mime) || e.clipboardData.getData("text/plain");
-      if (!data || data.length > MAX_FILE_BYTES) return;
-      let copied: Worksheet;
+      if (
+        editor ||
+        modal ||
+        isEditorEvent(e) ||
+        e.defaultPrevented ||
+        !e.clipboardData
+      )
+        return;
       try {
-        copied = deserialize(data);
-      } catch {
-        return;
+        const source = readRegions(e.clipboardData);
+        if (!source?.blocks.length) return;
+        e.preventDefault();
+        let at = mark;
+        if (!at && liveSelection.length) {
+          const corner = topLeft(selectedRegions());
+          at = { x: corner.x + 16, y: corner.y + 16 };
+        }
+        if (
+          !at &&
+          (source.documentId !== doc.documentId ||
+            (!free &&
+              pageIndexAt(doc.print.breaks, topLeft(source.blocks).y) !==
+                pageIndex))
+        ) {
+          at = (free && canvas.current?.insertionPoint()) || {
+            x: 0,
+            y: page.startY,
+          };
+        }
+        insertCopies(source, at ?? undefined);
+      } catch (error) {
+        setNotice(problem(error));
       }
-      if (!copied.blocks.length) return;
-      e.preventDefault();
-      if (doc.blocks.length + copied.blocks.length > MAX_BLOCKS) {
-        setNotice("Limite de 650 regiões atingido.");
-        return;
-      }
-      const ids = new Map(copied.blocks.map((b) => [b.id, uid()]));
-      const left = Math.min(...copied.blocks.map((b) => b.x));
-      const top = Math.min(...copied.blocks.map((b) => b.y));
-      const target = mark ?? { x: left + 16, y: top + 16 };
-      const pasted = moveRegions(
-        copied,
-        copied.blocks.map((b) => b.id),
-        { x: target.x - left, y: target.y - top },
-      ).blocks.map(
-        (b) =>
-          ({
-            ...b,
-            id: ids.get(b.id)!,
-            ...(b.kind === "summary"
-              ? { target: ids.get(b.target) ?? b.target }
-              : {}),
-          }) as Block,
-      );
-      edit((d) => ({ ...d, blocks: [...d.blocks, ...pasted] }));
-      selectMany(pasted.map((b) => b.id));
     }
     window.addEventListener("copy", copy);
     window.addEventListener("cut", copy);
@@ -821,6 +850,14 @@ export function App() {
             onClick={() => dispatch({ type: "redo" })}
           >
             <Redo2 size={16} />
+          </button>
+          <button
+            aria-label="Duplicar seleção"
+            title="Duplicar seleção (Ctrl/⌘+D)"
+            disabled={!liveSelection.length}
+            onClick={duplicate}
+          >
+            <CopyPlus size={16} />
           </button>
         </div>
         <i className="rule" />
@@ -1328,6 +1365,7 @@ export function App() {
                       "Ctrl / ⌘ + X / C / V",
                       "Recortar, copiar ou colar regiões",
                     ],
+                    ["Ctrl / ⌘ + D", "Duplicar as regiões selecionadas"],
                     ["Esc", "Limpar seleção ou cancelar arraste"],
                     ["Delete", "Excluir as regiões selecionadas"],
                   ].map(([k, v]) => (

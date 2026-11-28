@@ -7,6 +7,7 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | Campo | Significado |
 |---|---|
 | `format`, `version` | Identificador `openstruct.mathstruct` e inteiro `2` |
+| `documentId` | Identifica a memória de origem de uma seleção. Arquivos antigos recebem um ID na abertura, registrado ao salvar. **Salvar como** cria uma memória com ID próprio |
 | `title` | Nome da memória, usado no arquivo sugerido e no rodapé |
 | `blocks` | Lista única de regiões do documento |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
@@ -43,7 +44,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 | `text` | `text` e `style`, com `body` ou `heading` |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
-| `summary` | `target` identifica a equação que fornece o resultado |
+| `summary` | `target` identifica a equação que fornece o resultado. Um vínculo externo colado em outra memória conserva o ID anterior em `missingTarget` e mantém `target` vazio até a escolha da nova origem |
 
 A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
 

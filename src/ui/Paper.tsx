@@ -605,7 +605,11 @@ export function RegionLayer({
                         {ref?.display ??
                           (ref?.error
                             ? "Resultado inválido"
-                            : "Escolha uma equação")}
+                            : ref
+                              ? "Sem resultado"
+                              : b.missingTarget || b.target
+                                ? "Origem ausente"
+                                : "Escolha uma equação")}
                       </strong>
                     </div>
                     {ref?.display && onJump && (

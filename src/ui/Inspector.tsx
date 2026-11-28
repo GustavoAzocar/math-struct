@@ -342,20 +342,33 @@ export function Inspector({
             </>
           )}
           {b.kind === "summary" && (
-            <label className="field">
-              Equação de origem
-              <select
-                value={b.target}
-                onChange={(e) => input("target", e.target.value)}
-              >
-                <option value="">Selecionar equação</option>
-                {allEquations.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.label || e.source}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <label className="field">
+                Equação de origem
+                <select
+                  value={b.target}
+                  aria-describedby={
+                    b.missingTarget ? "missing-target" : undefined
+                  }
+                  onChange={(e) =>
+                    update({ target: e.target.value, missingTarget: undefined })
+                  }
+                >
+                  <option value="">Selecionar equação</option>
+                  {allEquations.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.label || e.source}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {b.missingTarget && (
+                <p className="hint" id="missing-target">
+                  A origem “{b.missingTarget}” pertence a outra memória. Escolha
+                  a equação correspondente neste documento.
+                </p>
+              )}
+            </>
           )}
           {nextDefinition && (
             <button

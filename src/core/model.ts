@@ -47,6 +47,7 @@ export interface Figure extends Base {
 export interface Summary extends Base {
   kind: "summary";
   target: string;
+  missingTarget?: string;
 }
 export type Block = Equation | Note | Plot | Figure | Summary;
 export interface PageBreak {
@@ -62,6 +63,7 @@ export interface Sheet extends PageBreak {
 export interface Worksheet {
   format: "openstruct.mathstruct";
   version: typeof FORMAT_VERSION;
+  documentId: string;
   title: string;
   blocks: Block[];
   print: {
@@ -75,6 +77,7 @@ export function blank(): Worksheet {
   return {
     format: "openstruct.mathstruct",
     version: FORMAT_VERSION,
+    documentId: uid(),
     title: "Sem título",
     blocks: [],
     print: {

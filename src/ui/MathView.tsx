@@ -52,6 +52,7 @@ interface Field extends HTMLElement {
   insert(s: string): void;
   mathVirtualKeyboardPolicy: string;
   smartMode: boolean;
+  onExport: (field: unknown, latex: string) => string;
 }
 export function VisualEditor({
   source,
@@ -78,6 +79,13 @@ export function VisualEditor({
       input.setAttribute("aria-label", "Equação visual");
       input.mathVirtualKeyboardPolicy = "manual";
       input.smartMode = false;
+      input.onExport = (_, latex) => {
+        try {
+          return fromLatex(latex);
+        } catch {
+          return latex;
+        }
+      };
       try {
         input.value = draft.current ? expressionLatex(draft.current) : "";
       } catch {
