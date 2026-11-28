@@ -423,7 +423,7 @@ button.primary:hover:not(:disabled) {
   position: absolute;
   inset: 0;
 }
-.free-stage .block { transform-origin: top left; }
+.free-stage .block, .print-content .block { transform-origin: top left; }
 .free-body {
   position: absolute;
   inset: 0;

@@ -61,8 +61,10 @@ export function planPrint(
     ].every(Number.isFinite) ||
     rect.x < 0 ||
     rect.y < 0 ||
-    rect.width <= 0 ||
-    rect.height <= 0
+    rect.x + rect.width <= rect.x ||
+    rect.y + rect.height <= rect.y ||
+    rect.x + rect.width > Number.MAX_SAFE_INTEGER ||
+    rect.y + rect.height > Number.MAX_SAFE_INTEGER
   )
     return result("Informe uma área válida em pixels da folha.");
   if (!visible.length)

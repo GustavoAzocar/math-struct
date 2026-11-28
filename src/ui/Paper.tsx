@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useState,
   useLayoutEffect,
@@ -31,7 +32,7 @@ import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
-import { MathView, VisualEditor } from "./MathView";
+import { MathView, PrintMath, VisualEditor } from "./MathView";
 import {
   TextEditor,
   textRange,
@@ -158,10 +159,10 @@ export function RegionLayer({
   blocks: readonly Block[];
   origin: Point;
 }) {
-  // In the free view project positions before applying CSS limits. Paged sheets
-  // already scale the enclosing paper as a whole.
+  // Scale logical coordinates before the browser clamps very distant CSS positions.
   const factor = projected ? scale : 1;
-  const compact = projected && scale < 0.08;
+  const printMath = useContext(PrintMath);
+  const compact = projected && !printMath && scale < 0.08;
   const body = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
   const cleanup = useRef<(() => void) | null>(null);
@@ -800,21 +801,14 @@ export function Paper({ doc, page, index, projection, ...actions }: Props) {
             overflow: "hidden",
           }}
         >
-          <div
-            style={{
-              position: "relative",
-              transformOrigin: "top left",
-              transform: `scale(${projection.scale})`,
-              width: projection.tile.width,
-            }}
-          >
-            <RegionLayer
-              className="print-content"
-              blocks={page.blocks}
-              results={actions.results}
-              origin={projection.tile}
-            />
-          </div>
+          <RegionLayer
+            className="print-content"
+            projected
+            scale={projection.scale}
+            blocks={page.blocks}
+            results={actions.results}
+            origin={projection.tile}
+          />
         </div>
       ) : (
         <RegionLayer

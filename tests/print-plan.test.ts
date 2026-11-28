@@ -46,6 +46,14 @@ describe("emissão da área livre", () => {
     ).toHaveLength(1);
   });
 
+  it("recusa recortes menores que a precisão da coordenada", () => {
+    const box = { id: "f", x: 0, y: 1e12, width: 100, height: 100 };
+    const area = { x: 0, y: box.y + 1, width: 100, height: 1e-10 };
+    expect(planPrint([box], print.breaks, paper, area, false).error).toContain(
+      "área válida",
+    );
+  });
+
   it("emite números únicos em ordem e rejeita seleções inválidas", () => {
     expect(printNumbers("3, 1-2, 2", 4)).toEqual([1, 2, 3]);
     for (const input of ["0", "1,", "4-3", "2-5", "1.5"]) {

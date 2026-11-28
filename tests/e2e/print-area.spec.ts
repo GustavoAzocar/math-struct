@@ -78,3 +78,35 @@ test("PDF preserva enquadramento, ordem, seleção de páginas e texto da prévi
   await expect(options).toHaveCount(2);
   expect(await letters()).toEqual(["A", "C"]);
 });
+
+test("o ajuste à largura posiciona regiões além do limite CSS na borda prevista", async ({
+  page,
+}) => {
+  const doc = blank();
+  doc.blocks = [
+    {
+      ...createBlock("text", 1e9, 20),
+      id: "longe",
+      kind: "text",
+      text: "Extremo direito",
+      style: "body",
+    },
+  ];
+  await page.goto("/");
+  await page.getByLabel("Abrir documento MathStruct").setInputFiles({
+    name: "distante.mathstruct",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(doc)),
+  });
+  await page.getByRole("button", { name: "Exportar PDF" }).click();
+  const dialog = page.getByRole("dialog", { name: "Prévia de impressão" });
+  await dialog.getByLabel("Escala").selectOption("fit");
+  const block = dialog.locator('[data-region="longe"]');
+  await expect(block).toContainText("Extremo direito");
+  const offset = await block.evaluate((el) => {
+    const body = el.closest(".page-body")!.getBoundingClientRect();
+    return (el.getBoundingClientRect().left - body.left) / body.width;
+  });
+  expect(offset).toBeGreaterThan(0.99);
+  expect(offset).toBeLessThanOrEqual(1.001);
+});
