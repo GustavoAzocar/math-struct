@@ -559,6 +559,7 @@ export function RegionLayer({
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
+            aria-description={b.scratch ? "Rascunho omitido do relatório" : undefined}
             className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
               ...(b.kind === "equation" && b.appearance?.size
@@ -613,6 +614,7 @@ export function RegionLayer({
           >
             {!overview && (
               <>
+                {b.scratch && <span className="scratch-label">Rascunho</span>}
                 {onMove && (
                   <button
                     className="drag"

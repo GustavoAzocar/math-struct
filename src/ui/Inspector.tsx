@@ -186,6 +186,16 @@ export function Inspector({
       ) : (
         <div className="inspector-content" key={b.id}>
           <div className="panel-kicker">{kindName[b.kind]}</div>
+          <label className="switch">
+            <input
+              type="checkbox"
+              checked={b.scratch ?? false}
+              onChange={(e) =>
+                update({ scratch: e.target.checked || undefined })
+              }
+            />
+            Rascunho (omitir do relatório)
+          </label>
           {b.kind !== "text" && (
             <Field
               label="Descrição"
@@ -454,6 +464,7 @@ export function Inspector({
                   {allEquations.map((e) => (
                     <option key={e.id} value={e.id}>
                       {e.label || e.source}
+                      {e.scratch && " · Rascunho"}
                     </option>
                   ))}
                 </select>
@@ -497,6 +508,7 @@ export function Inspector({
                   >
                     <span>
                       {results.get(e.id)?.name} · {e.label || e.source}
+                      {e.scratch && " · Rascunho"}
                     </span>
                     <ArrowUpRight size={14} />
                   </button>

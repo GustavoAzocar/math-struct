@@ -14,6 +14,7 @@ export interface Point {
 }
 
 interface Base {
+  scratch?: boolean;
   id: string;
   x: number;
   y: number;

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Worksheet } from "../core/model";
+import type { Block, Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
 import { paperGeometry } from "../core/paper";
 import {
@@ -12,18 +12,43 @@ import { PrintMath } from "./MathView";
 import { Paper, RegionLayer } from "./Paper";
 import { measureRegions } from "./layout";
 
+// Follow the definitions actually used, including linked results and intermediate equations.
+function scratchOrigins(
+  block: Block,
+  byId: Map<string, Block>,
+  results: Map<string, Result>,
+) {
+  const visited = new Set<string>();
+  const origins: Block[] = [];
+  const pending =
+    block.kind === "summary"
+      ? [block.target]
+      : [...(results.get(block.id)?.definitionIds ?? [])];
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const origin = byId.get(id);
+    if (origin?.scratch) origins.push(origin);
+    for (const dep of results.get(id)?.definitionIds ?? []) pending.push(dep);
+  }
+  return origins;
+}
+
 export function PrintOutput({
   doc,
   results,
   printing,
   open,
   onClose,
+  onInspect,
 }: {
   doc: Worksheet;
   results: Map<string, Result>;
   printing: boolean;
   open: boolean;
   onClose: () => void;
+  onInspect: (id: string) => void;
 }) {
   const g = useMemo(() => paperGeometry(doc.print), [doc.print]);
   const [custom, setCustom] = useState(false),
@@ -36,6 +61,15 @@ export function PrintOutput({
     width: g.bodyWidth,
     height: g.bodyHeight,
   });
+  const report = useMemo(
+    () => ({ ...doc, blocks: doc.blocks.filter((b) => !b.scratch) }),
+    [doc],
+  );
+  const byId = useMemo(
+    () => new Map(doc.blocks.map((b) => [b.id, b])),
+    [doc.blocks],
+  );
+  const scratchCount = doc.blocks.length - report.blocks.length;
   const dialog = useRef<HTMLDialogElement>(null);
   const measure = useRef<HTMLDivElement>(null);
   const [cache, setCache] = useState<{
@@ -45,9 +79,9 @@ export function PrintOutput({
   const measured = cache?.doc === doc ? cache.boxes : null;
   useLayoutEffect(() => {
     if (measure.current && !measured) {
-      setCache({ doc, boxes: measureRegions(measure.current, doc) });
+      setCache({ doc, boxes: measureRegions(measure.current, report) });
     }
-  }, [doc, measured, open, printing]);
+  }, [doc, report, measured, open, printing]);
   useEffect(() => {
     if (open && measured && !dialog.current?.open) dialog.current?.showModal();
   }, [open, measured]);
@@ -62,7 +96,7 @@ export function PrintOutput({
           <RegionLayer
             className="measurement-regions"
             origin={{ x: 0, y: 0 }}
-            blocks={doc.blocks}
+            blocks={report.blocks}
             results={results}
           />
         </div>
@@ -89,7 +123,7 @@ export function PrintOutput({
           endY: tile.y + tile.height,
           geometry: g,
           contentHeight: g.bodyHeight,
-          blocks: doc.blocks.filter((b) => ids.has(b.id)),
+          blocks: report.blocks.filter((b) => ids.has(b.id)),
         }}
       />
     );
@@ -172,6 +206,9 @@ export function PrintOutput({
               />
             </label>
           </div>
+          {scratchCount > 0 && (
+            <p>Regiões omitidas como rascunho: {scratchCount}</p>
+          )}
           {error ? (
             <p role="status">{error}</p>
           ) : (
@@ -208,6 +245,31 @@ export function PrintOutput({
                 Y {Math.round(tiles[active - 1].y)} a{" "}
                 {Math.round(tiles[active - 1].y + tiles[active - 1].height)} px
               </p>
+              {scratchCount > 0 &&
+                tiles[active - 1].ids.map((id) => {
+                  const block = byId.get(id)!;
+                  const origins = scratchOrigins(block, byId, results);
+                  return (
+                    origins.length > 0 && (
+                      <details key={id}>
+                        <summary>
+                          Origens de rascunho ·{" "}
+                          {block.label ||
+                            results.get(id)?.name ||
+                            (block.kind === "equation"
+                              ? block.source
+                              : "Resultado")}
+                        </summary>
+                        {origins.map((b) => (
+                          <button key={b.id} onClick={() => onInspect(b.id)}>
+                            {b.label ||
+                              (b.kind === "equation" ? b.source : b.id)}
+                          </button>
+                        ))}
+                      </details>
+                    )
+                  );
+                })}
               <div
                 className="export-preview"
                 style={{ width: g.width * zoom, height: g.height * zoom }}
