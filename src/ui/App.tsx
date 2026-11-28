@@ -53,6 +53,7 @@ import {
   arrangePages,
   blank,
   BODY_HEIGHT,
+  blockHeight,
   clamp,
   createBlock,
   MAX_BLOCKS,
@@ -403,7 +404,7 @@ export function App() {
     });
     return true;
   }
-  function addPage(first?: Block) {
+  function addPage(first?: Block, x = 0) {
     if (pages.length >= MAX_PAGES) {
       setNotice("Limite de 60 páginas atingido.");
       return false;
@@ -419,7 +420,7 @@ export function App() {
       return {
         ...d,
         print: { ...d.print, breaks: [...d.print.breaks, next] },
-        blocks: first ? [...d.blocks, { ...first, x: 0, y: startY }] : d.blocks,
+        blocks: first ? [...d.blocks, { ...first, x, y: startY }] : d.blocks,
       };
     });
     if (!added) return false;
@@ -455,26 +456,40 @@ export function App() {
     kind: BlockKind,
     point: Point | null = mark,
     extra: Partial<Block> = {},
+    after?: Block,
   ) {
     if (doc.blocks.length >= MAX_BLOCKS) {
       setNotice("Limite de 650 regiões atingido.");
       return;
     }
-    const start = point ??
-      (free ? canvas.current?.insertionPoint() : null) ?? {
-        x: 0,
-        y: page.startY,
-      };
+    const start = after
+      ? { x: after.x, y: after.y + blockHeight(after) + 12 }
+      : (point ??
+        (free ? canvas.current?.insertionPoint() : null) ?? {
+          x: 0,
+          y: page.startY,
+        });
     const b = { ...createBlock(kind, start.x, start.y), ...extra } as Block;
-    const placed = point
+    let placed = point
       ? b
       : placeBlock(
           viewBlocks,
           b,
           free ? undefined : Math.min(page.endY, page.startY + BODY_HEIGHT),
         );
+    if (after && !free && !placed) {
+      for (const next of pages.slice(pageIndex + 1)) {
+        placed = placeBlock(
+          next.blocks,
+          { ...b, y: next.startY },
+          Math.min(next.endY, next.startY + BODY_HEIGHT),
+        );
+        if (placed) break;
+      }
+    }
     if (placed) {
-      edit((d) => ({ ...d, blocks: [...d.blocks, placed] }));
+      const region = placed;
+      edit((d) => ({ ...d, blocks: [...d.blocks, region] }));
       setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, placed.y)].id);
       if (free) revealRegion(placed);
     } else if (free) {
@@ -482,7 +497,7 @@ export function App() {
         "Não há espaço nesta posição. Escolha outro ponto na área livre.",
       );
       return;
-    } else if (!addPage(b)) return;
+    } else if (!addPage(b, after?.x)) return;
     choose(b.id);
     if (b.kind === "equation" && !b.source)
       setEditor({ id: b.id, field: "source" });
@@ -829,6 +844,30 @@ export function App() {
         return;
       }
       if (editor || writing) return;
+      if (e.altKey && !control && !e.shiftKey && e.code === "KeyU") {
+        const focused =
+          e.target instanceof Element
+            ? e.target.closest<HTMLElement>(".editor-paper [data-region]")
+                ?.dataset.region
+            : undefined;
+        const equation = focused
+          ? blocks.find((b) => b.id === focused)
+          : selected;
+        if (equation?.kind !== "equation") return;
+        e.preventDefault();
+        flushSync(() => choose(equation.id));
+        const unit = document.querySelector<HTMLInputElement>(
+          "#equation-output-unit",
+        );
+        unit?.focus();
+        unit?.select();
+        return;
+      }
+      if (e.altKey && !control && !e.shiftKey && k === "enter") {
+        e.preventDefault();
+        if (!e.repeat) add("equation");
+        return;
+      }
       if (free && control && !e.altKey && ["+", "=", "-", "0"].includes(k)) {
         e.preventDefault();
         canvas.current?.zoom(k === "0" ? "actual" : k === "-" ? "out" : "in");
@@ -1007,6 +1046,11 @@ export function App() {
             setEditSession((current) => current && { ...current, values }),
           editorRef,
           onApply: finishEditor,
+          onNext: (linear) => {
+            if (!selected) return;
+            const id = add("equation", null, {}, selected);
+            if (id) setEditor({ id, field: "source", linear });
+          },
           onCancel: () => finishEditor(),
         }
       : undefined,
@@ -1699,6 +1743,20 @@ export function App() {
                 </p>
                 <dl className="shortcuts">
                   {[
+                    ["Alt + Enter", "Inserir equação na folha"],
+                    [
+                      "Shift + Enter na equação",
+                      "Confirmar e escrever a próxima",
+                    ],
+                    ["Alt + U na região", "Editar a unidade de saída"],
+                    ["Alt + M", "Alternar notação visual e entrada linear"],
+                    [":= / = final", "Definir / avaliar"],
+                    [
+                      "Setas / Tab na fórmula",
+                      "Percorrer partes / próximo campo",
+                    ],
+                    ["Alt + ↑ / ↓", "Ampliar / reduzir seleção matemática"],
+                    ["Alt + P", "Envolver a seleção em parênteses"],
                     ["Ctrl + S", "Salvar o arquivo"],
                     ["Ctrl + O", "Abrir uma folha"],
                     ["Ctrl + P", "Imprimir ou salvar PDF"],

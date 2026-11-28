@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
+import { handleMathSelection } from "./mathSelection";
 import { expressionLatex } from "../core/engine";
 import { statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
@@ -52,6 +53,8 @@ export function VisualEditor({
   source,
   sourceFormat,
   onDraft,
+  onNext,
+  target,
   ...actions
 }: ActiveEditor & { source: string; sourceFormat?: "latex" }) {
   const host = useRef<HTMLDivElement>(null),
@@ -59,7 +62,9 @@ export function VisualEditor({
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
-    [mode, setMode] = useState<"visual" | "linear">("visual");
+    [mode, setMode] = useState<"visual" | "linear">(
+      target.linear ? "linear" : "visual",
+    );
   const rawLatex = useRef(sourceFormat === "latex");
   const draft = useRef(source),
     initialLatex = useRef("");
@@ -89,6 +94,7 @@ export function VisualEditor({
         setMode("linear");
         return;
       }
+      handleMathSelection(input);
       host.current.replaceChildren(input);
       field.current = input;
       initialLatex.current = input.getValue();
@@ -152,6 +158,8 @@ export function VisualEditor({
       {...actions}
       name="Editor de equação"
       read={read}
+      toggleNotation={() => toggle(mode === "visual" ? "linear" : "visual")}
+      continueEditing={() => onNext?.(mode === "linear")}
       notice={error}
       recovery={
         <button type="button" className="text-button" onClick={keepDraft}>
