@@ -123,6 +123,7 @@ test("vínculo entre páginas, impressão em A4 e importação inválida", async
     window.print = () => document.body.setAttribute("data-printed", "yes");
   });
   await page.getByRole("button", { name: "Exportar PDF" }).click();
+  await page.getByRole("button", { name: "Imprimir ou salvar PDF" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-printed", "yes");
   await page.emulateMedia({ media: "print" });
   await expect(page.locator(".app-header")).toBeHidden();

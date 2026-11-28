@@ -24,6 +24,7 @@ import {
   type Equation,
   type Point,
 } from "../core/model";
+import type { PrintTile } from "../core/printPlan";
 import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
 import type { Bounds } from "./viewport";
@@ -66,6 +67,7 @@ export interface RegionProps {
   onJump?: (id: string) => void;
 }
 interface Props extends RegionProps {
+  projection?: { tile: PrintTile; scale: number; total: number };
   doc: Worksheet;
   page: Sheet;
   index: number;
@@ -758,7 +760,7 @@ export function RegionLayer({
   );
 }
 
-export function Paper({ doc, page, index, ...actions }: Props) {
+export function Paper({ doc, page, index, projection, ...actions }: Props) {
   const g = page.geometry;
   const height = page.contentHeight;
   return (
@@ -788,25 +790,56 @@ export function Paper({ doc, page, index, ...actions }: Props) {
         </div>
         <h1>{page.name}</h1>
       </div>
-      <RegionLayer
-        {...actions}
-        className="page-body"
-        origin={{ x: 0, y: page.startY }}
-        layoutViewport={{
-          left: 0,
-          top: page.startY,
-          right: g.bodyWidth,
-          bottom: page.startY + height,
-        }}
-        blocks={page.blocks}
-      />
+      {projection ? (
+        <div
+          className="page-body"
+          style={{
+            right: "auto",
+            width: projection.tile.width * projection.scale,
+            height: projection.tile.height * projection.scale,
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              position: "relative",
+              transformOrigin: "top left",
+              transform: `scale(${projection.scale})`,
+              width: projection.tile.width,
+            }}
+          >
+            <RegionLayer
+              className="print-content"
+              blocks={page.blocks}
+              results={actions.results}
+              origin={projection.tile}
+            />
+          </div>
+        </div>
+      ) : (
+        <RegionLayer
+          {...actions}
+          className="page-body"
+          origin={{ x: 0, y: page.startY }}
+          layoutViewport={{
+            left: 0,
+            top: page.startY,
+            right: g.bodyWidth,
+            bottom: page.startY + height,
+          }}
+          blocks={page.blocks}
+        />
+      )}
       <footer className="sheet-footer">
         <span>
           <Sigma size={12} /> {doc.title}
         </span>
         <span>
           {String(index + 1).padStart(2, "0")} /{" "}
-          {String(doc.print.breaks.length).padStart(2, "0")}
+          {String(projection?.total ?? doc.print.breaks.length).padStart(
+            2,
+            "0",
+          )}
         </span>
       </footer>
     </article>

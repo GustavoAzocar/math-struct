@@ -20,6 +20,8 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Leitura dos PDFs nos testes de exportação
+        run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y poppler-utils)
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         with:

@@ -73,7 +73,7 @@ import {
 } from "../core/model";
 import { beam, oscillator } from "../data/examples";
 import { Inspector, kindName, WelcomeHints } from "./Inspector";
-import { PrintMath } from "./MathView";
+import { PrintOutput } from "./PrintOutput";
 import type {
   EditField,
   EditTarget,
@@ -99,6 +99,7 @@ import {
   type Axis,
   type Guide,
   type LayoutResult,
+  measureRegions,
   type RegionBox,
   type RulerUnit,
   type Position,
@@ -143,6 +144,7 @@ export function App() {
   const [viewMode, setViewMode] = useState<"free" | "limits" | "pages">("free");
   const free = viewMode !== "pages";
   const freeCamera = useRef<Camera | null>(null);
+  const [outputOpen, setOutputOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
   const [breakLine, setBreakLine] = useState(400);
   const [hand, setHand] = useState(false);
@@ -430,6 +432,7 @@ export function App() {
     setViewMode("free");
     freeCamera.current = null;
     setPrintOpen(false);
+    setOutputOpen(false);
     setFreeZoom(1);
     setHand(false);
     setGuides([]);
@@ -637,23 +640,7 @@ export function App() {
         );
         return;
       }
-      const elements = new Map(
-        Array.from(
-          measurement.current!.querySelectorAll<HTMLElement>("[data-region]"),
-        ).map((el) => [el.dataset.region!, el]),
-      );
-      const boxes = snapshot.blocks.map((b) => {
-        const el = elements.get(b.id)!;
-        const rect = el.getBoundingClientRect();
-        return {
-          id: b.id,
-          x: b.x,
-          y: b.y,
-          width: Math.max(rect.width, el.scrollWidth),
-          height: Math.max(rect.height, el.scrollHeight),
-        };
-      });
-      action(boxes, snapshot);
+      action(measureRegions(measurement.current!, snapshot), snapshot);
     } catch (e) {
       setNotice(problem(e));
     } finally {
@@ -873,7 +860,7 @@ export function App() {
   function print() {
     if (!commitEditor()) return;
     setFileMenu(false);
-    window.print();
+    setOutputOpen(true);
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
@@ -1940,22 +1927,14 @@ export function App() {
           />
         </div>
       )}
-      {printing && (
-        <PrintMath.Provider value={true}>
-          <div className="print-pages" aria-hidden="true">
-            <style>{`@page { size: ${geometry.width}px ${geometry.height}px; margin: 0; }`}</style>
-            {pages.map((p, i) => (
-              <Paper
-                key={p.id}
-                doc={doc}
-                page={p}
-                index={i}
-                results={results}
-              />
-            ))}
-          </div>
-        </PrintMath.Provider>
-      )}
+      <PrintOutput
+        key={doc.documentId}
+        doc={doc}
+        results={results}
+        printing={printing}
+        open={outputOpen}
+        onClose={() => setOutputOpen(false)}
+      />
     </div>
   );
 }
