@@ -8,7 +8,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   type Ref,
 } from "react";
-import { blockHeight, clamp, type Block, type Point } from "../core/model";
+import {
+  blockHeight,
+  clamp,
+  type Block,
+  type Point,
+  type Sheet,
+} from "../core/model";
+import { PrintLimits } from "./PrintLimits";
 import { RegionLayer, type RegionProps } from "./Paper";
 import {
   fitCamera,
@@ -25,6 +32,8 @@ import {
 export type ZoomCommand = "in" | "out" | "actual";
 
 export interface FreeCanvasHandle {
+  camera(): Camera;
+  restore(camera: Camera): void;
   insertionPoint(): Point;
   reveal(point: Point): void;
   zoom(command: ZoomCommand): void;
@@ -43,8 +52,12 @@ export function FreeCanvas({
   hand,
   scale = 1,
   onScaleChange,
+  printPages,
+  onBreakMove,
   ...actions
 }: RegionProps & {
+  printPages?: readonly Sheet[];
+  onBreakMove: (id: string, y: number) => void;
   ref: Ref<FreeCanvasHandle>;
   blocks: readonly Block[];
   outlines: boolean;
@@ -107,14 +120,21 @@ export function FreeCanvas({
     );
   }
   const width = extent(
-    layout.bounds.right,
+    Math.max(
+      layout.bounds.right,
+      ...(printPages?.map((p) => p.geometry.width - p.geometry.margins.left) ??
+        []),
+    ),
     origin.x,
     view.x,
     view.w,
     destination?.x,
   );
   const height = extent(
-    layout.bounds.bottom,
+    Math.max(
+      layout.bounds.bottom,
+      ...(printPages?.map((p) => p.startY + p.contentHeight) ?? []),
+    ),
     origin.y,
     view.y,
     view.h,
@@ -327,6 +347,10 @@ export function FreeCanvas({
   });
 
   useImperativeHandle(ref, () => ({
+    camera,
+    restore(value) {
+      goTo(value.corner, value.scale, true);
+    },
     insertionPoint() {
       const { corner } = camera();
       return {
@@ -454,7 +478,7 @@ export function FreeCanvas({
       onGotPointerCapture={(e) => {
         if (
           (e.target as Element).matches(
-            ".drag, .resize, .free-body, .layout-guide",
+            ".drag, .resize, .free-body, .layout-guide, .print-break",
           )
         )
           regionGesture.current = e.pointerId;
@@ -551,6 +575,15 @@ export function FreeCanvas({
             origin={origin}
             scale={scale}
           />
+          {printPages && (
+            <PrintLimits
+              pages={printPages}
+              origin={origin}
+              scale={scale}
+              viewport={{ left, top, right, bottom }}
+              onMove={onBreakMove}
+            />
+          )}
           {!blocks.length && !actions.mark && (
             <span
               className="canvas-hint"
