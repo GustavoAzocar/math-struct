@@ -1,3 +1,4 @@
+import { paperGeometry, type PaperGeometry, type PrintSettings } from "./paper";
 export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
 export const BODY_WIDTH = 682;
@@ -69,6 +70,8 @@ export interface PageBreak {
 export interface Sheet extends PageBreak {
   endY: number;
   blocks: Block[];
+  geometry: PaperGeometry;
+  contentHeight: number;
 }
 export interface Worksheet {
   format: "openstruct.mathstruct";
@@ -76,11 +79,7 @@ export interface Worksheet {
   documentId: string;
   title: string;
   blocks: Block[];
-  print: {
-    paper: "A4";
-    orientation: "portrait";
-    breaks: PageBreak[];
-  };
+  print: PrintSettings & { breaks: PageBreak[] };
 }
 export const uid = () => crypto.randomUUID();
 export function blank(): Worksheet {
@@ -122,10 +121,17 @@ export function pageIndexAt(breaks: PageBreak[], y: number) {
 }
 export function projectPages(doc: Worksheet): Sheet[] {
   const { breaks } = doc.print;
+  const geometry = paperGeometry(doc.print);
   const pages: Sheet[] = breaks.map((p, i) => ({
     ...p,
-    endY: breaks[i + 1]?.startY ?? p.startY + PAGE_HEIGHT,
+    endY:
+      breaks[i + 1]?.startY ??
+      Math.min(Number.MAX_SAFE_INTEGER, p.startY + geometry.height),
     blocks: [],
+    geometry,
+    contentHeight: breaks[i + 1]
+      ? Math.min(geometry.bodyHeight, breaks[i + 1].startY - p.startY)
+      : geometry.bodyHeight,
   }));
   const last = pages.at(-1)!;
   for (const b of doc.blocks) {
@@ -237,4 +243,67 @@ export function placeBlock(
   return y + height <= Math.min(bottom, Number.MAX_SAFE_INTEGER)
     ? { ...block, y }
     : undefined;
+}
+
+export function insertPrintBreak(
+  doc: Worksheet,
+  startY: number,
+  id: string = uid(),
+): Worksheet {
+  if (
+    !Number.isFinite(startY) ||
+    startY <= 0 ||
+    startY > Number.MAX_SAFE_INTEGER ||
+    doc.print.breaks.length >= MAX_PAGES ||
+    doc.print.breaks.some((p) => p.startY === startY)
+  )
+    throw new Error(
+      "Escolha uma posição Y positiva e diferente das outras quebras (máximo de 60 páginas).",
+    );
+  const next = { id, name: "Página " + (doc.print.breaks.length + 1), startY };
+  return {
+    ...doc,
+    print: {
+      ...doc.print,
+      breaks: [...doc.print.breaks, next].sort((a, b) => a.startY - b.startY),
+    },
+  };
+}
+export function movePrintBreak(
+  doc: Worksheet,
+  id: string,
+  startY: number,
+): Worksheet {
+  const current = doc.print.breaks.find((p) => p.id === id);
+  if (!current || current === doc.print.breaks[0])
+    throw new Error("A primeira quebra permanece na origem.");
+  if (startY === current.startY) return doc;
+  if (
+    !Number.isFinite(startY) ||
+    startY <= 0 ||
+    startY > Number.MAX_SAFE_INTEGER ||
+    doc.print.breaks.some((p) => p.id !== id && p.startY === startY)
+  )
+    throw new Error("Posição inválida ou já ocupada por outra quebra.");
+  return {
+    ...doc,
+    print: {
+      ...doc.print,
+      breaks: doc.print.breaks
+        .map((p) => (p.id === id ? { ...p, startY } : p))
+        .sort((a, b) => a.startY - b.startY),
+    },
+  };
+}
+export function removePrintBreak(doc: Worksheet, id: string): Worksheet {
+  if (id === doc.print.breaks[0].id)
+    throw new Error("A primeira quebra permanece na origem.");
+  if (!doc.print.breaks.some((p) => p.id === id)) return doc;
+  return {
+    ...doc,
+    print: {
+      ...doc.print,
+      breaks: doc.print.breaks.filter((p) => p.id !== id),
+    },
+  };
 }

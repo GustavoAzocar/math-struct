@@ -1,3 +1,9 @@
+import {
+  paperGeometry,
+  PAPER_FORMATS,
+  type PrintSettings,
+  type PaperName,
+} from "./paper";
 import { formulaSyntax } from "./syntax";
 import {
   BODY_HEIGHT,
@@ -181,15 +187,37 @@ function migrateV1(d: Record<string, unknown>, ids: Set<string>) {
       blocks.push(readBlock(b, ids, startY));
     return { id, name, startY };
   });
-  return { blocks, breaks };
+  return {
+    blocks,
+    breaks,
+    settings: { paper: "A4", orientation: "portrait" } as PrintSettings,
+  };
 }
 
 function readV2(d: Record<string, unknown>, ids: Set<string>) {
   const print = obj(d.print);
-  if (print.paper !== "A4" || print.orientation !== "portrait")
+  if (
+    typeof print.paper !== "string" ||
+    !Object.hasOwn(PAPER_FORMATS, print.paper) ||
+    (print.orientation !== "portrait" && print.orientation !== "landscape")
+  )
     throw new Error(
-      "Configuração de impressão incompatível. Use A4 em retrato.",
+      "Configuração de impressão incompatível: escolha A4, A3 ou Carta e retrato ou paisagem.",
     );
+  const settings: PrintSettings = {
+    paper: print.paper as PaperName,
+    orientation: print.orientation,
+  };
+  if (print.margins !== undefined) {
+    const margins = obj(print.margins);
+    settings.margins = {
+      top: num(margins.top, 0),
+      right: num(margins.right, 0),
+      bottom: num(margins.bottom, 0),
+      left: num(margins.left, 0),
+    };
+  }
+  paperGeometry(settings);
   const breaks = readPages(print.breaks).map((raw): PageBreak => {
     const page = obj(raw);
     const startY = num(page.startY, 0);
@@ -200,7 +228,7 @@ function readV2(d: Record<string, unknown>, ids: Set<string>) {
       "As quebras de impressão devem começar em zero e estar em ordem crescente.",
     );
   const blocks = readBlocks(d.blocks).map((b) => readBlock(b, ids));
-  return { blocks, breaks };
+  return { blocks, breaks, settings };
 }
 
 function readJson(input: string) {
@@ -230,7 +258,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
   }
   const title = str(d.title, 140);
   const ids = new Set<string>();
-  const { blocks, breaks } =
+  const { blocks, breaks, settings } =
     d.version === 1 ? migrateV1(d, ids) : readV2(d, ids);
   return {
     format: "openstruct.mathstruct",
@@ -238,7 +266,7 @@ function readWorksheet(d: Record<string, unknown>): Worksheet {
     documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
     blocks,
-    print: { paper: "A4", orientation: "portrait", breaks },
+    print: { ...settings, breaks },
   };
 }
 
