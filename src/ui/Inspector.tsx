@@ -193,7 +193,9 @@ export function Inspector({
           {b.kind === "equation" && (
             <>
               <Field
-                label="Expressão"
+                label={
+                  b.sourceFormat === "latex" ? "Rascunho LaTeX" : "Expressão"
+                }
                 value={b.source}
                 mono
                 onChange={(v) => input("source", v)}
@@ -226,6 +228,18 @@ export function Inspector({
                   </select>
                 </label>
               </div>
+              <label className="field">
+                Multiplicação na folha
+                <select
+                  value={b.product ?? "dot"}
+                  onChange={(e) =>
+                    update({ product: e.target.value as "dot" | "juxtaposed" })
+                  }
+                >
+                  <option value="dot">Com ponto ·</option>
+                  <option value="juxtaposed">Sem sinal</option>
+                </select>
+              </label>
               <label className="switch">
                 <input
                   type="checkbox"

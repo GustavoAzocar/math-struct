@@ -1,55 +1,96 @@
-import { isUnitName } from "./engine";
+import { canonicalLinear, greekNames, isUnitName } from "./syntax";
 
-// Translate the visual editor's supported LaTeX into the worksheet grammar.
-const words: Record<string, string> = {
-  alpha: "alpha",
-  beta: "beta",
-  gamma: "gamma",
-  delta: "delta",
-  omega: "omega",
-  theta: "theta",
-  sigma: "sigma",
-  zeta: "zeta",
-  phi: "phi",
-  pi: "pi",
-  cdot: "*",
-  times: "*",
-  div: "/",
-  sin: "sin",
-  cos: "cos",
-  tan: "tan",
-  ln: "ln",
-  log: "log",
-  exp: "exp",
-  min: "min",
-  max: "max",
-  coloneq: ":=",
-  coloneqq: ":=",
-  colon: ":",
-  lparen: "(",
-  rparen: ")",
-  lbrack: "[",
-  rbrack: "]",
-};
+const words = new Map(
+  Object.entries({
+    cdot: "*",
+    times: "*",
+    div: "/",
+    coloneq: ":=",
+    coloneqq: ":=",
+    colon: ":",
+    lparen: "(",
+    rparen: ")",
+    lbrack: "[",
+    rbrack: "]",
+    sin: "sin",
+    cos: "cos",
+    tan: "tan",
+    ln: "ln",
+    log: "log",
+    exp: "exp",
+    min: "min",
+    max: "max",
+  }),
+);
+const styledNames = new Set([
+  "mathrm",
+  "mathit",
+  "operatorname",
+  "text",
+  "mathnormal",
+  "mathbf",
+  "mathbin",
+  "mathrel",
+  "mathpunct",
+]);
 export function fromLatex(latex: string): string {
   const s = latex
     .replace(/\\(?:left|right|mleft|mright)\b/g, "")
     .replace(/\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, " ")
-    .replaceAll("{,}", ",")
-    .replaceAll("\\_", "_")
-    .replaceAll("\\mathpunct{,}", ",");
+    .replaceAll("{,}", ",");
   let i = 0;
   function group(depth: number): string {
     while (s[i] === " ") i++;
-    if (s[i] !== "{") {
-      if (i >= s.length) throw new Error("Expressão incompleta.");
-      return s[i++];
+    if (i >= s.length || s[i] === "}") throw new Error("Expressão incompleta.");
+    const token = s[i++];
+    const value = atom(token, depth + 1, "");
+    if (!value.trim()) throw new Error("Preencha o espaço vazio da fórmula.");
+    return value;
+  }
+  function atom(c: string, depth: number, previous: string): string {
+    if (depth > 64) throw new Error("Expressão muito profunda.");
+    if (c === "{") return read(true, depth + 1);
+    if (c === "^") return "^(" + group(depth) + ")";
+    if (c === "_") {
+      const name = group(depth).trim().replace(/^@/, "");
+      if (!/^[\p{L}\p{N}_]+$/u.test(name))
+        throw new Error("Use letras, dígitos ou _ no subscrito literal.");
+      return "_" + name;
     }
-    i++;
-    return read(true, depth + 1);
+    if (c !== "\\") return c;
+    if (s[i] === "_") {
+      i++;
+      return "_";
+    }
+    const cmd = /^[A-Za-z]+/.exec(s.slice(i))?.[0];
+    if (!cmd) throw new Error("Comando LaTeX não reconhecido.");
+    i += cmd.length;
+    const adjacent = /[\p{L}\p{N})]$/u.test(previous.trimEnd());
+    if (["frac", "dfrac", "tfrac"].includes(cmd)) {
+      const a = group(depth),
+        b = group(depth);
+      return (adjacent ? " * " : "") + "((" + a + ")/(" + b + "))";
+    }
+    if (cmd === "sqrt") {
+      if (s.slice(i).trimStart().startsWith("["))
+        throw new Error(
+          "A raiz com índice ainda não tem representação na folha.",
+        );
+      return (adjacent ? " * " : "") + "sqrt(" + group(depth) + ")";
+    }
+    if (cmd === "placeholder")
+      throw new Error("Preencha o espaço vazio da fórmula.");
+    if (styledNames.has(cmd)) {
+      const name = group(depth);
+      if (cmd === "mathrm" && isUnitName(name)) return " @" + name;
+      return name;
+    }
+    if (greekNames.has(cmd)) return (adjacent ? " " : "") + cmd;
+    const word = words.get(cmd);
+    if (word !== undefined) return word;
+    throw new Error("Comando LaTeX ainda não suportado: \\" + cmd + ".");
   }
   function read(braced: boolean, depth: number): string {
-    if (depth > 60) throw new Error("Expressão muito profunda.");
     let out = "";
     while (i < s.length) {
       const c = s[i++];
@@ -57,53 +98,17 @@ export function fromLatex(latex: string): string {
         if (!braced) throw new Error("Chaves desequilibradas.");
         return out;
       }
-      if (c === "{") {
-        out += read(true, depth + 1);
-        continue;
-      }
-      if (c === "^") {
-        out += "^(" + group(depth) + ")";
-        continue;
-      }
-      if (c === "_") {
-        out += "_" + group(depth).trim().replaceAll("@", "");
-        continue;
-      }
-      if (c !== "\\") {
-        out += c;
-        continue;
-      }
-      const cmd = /^[A-Za-z]+/.exec(s.slice(i))?.[0] ?? "";
-      if (!cmd) throw new Error("Comando LaTeX não reconhecido.");
-      i += cmd.length;
-      if (["frac", "dfrac", "tfrac"].includes(cmd)) {
-        const a = group(depth),
-          b = group(depth);
-        out += "((" + a + ")/(" + b + "))";
-      } else if (cmd === "sqrt") out += "sqrt(" + group(depth) + ")";
-      else if (cmd === "mathrm") {
-        const styled = group(depth);
-        out += isUnitName(styled) ? "@" + styled : styled;
-      } else if (
-        [
-          "mathit",
-          "operatorname",
-          "text",
-          "mathnormal",
-          "mathbf",
-          "mathbin",
-          "mathrel",
-        ].includes(cmd)
-      )
-        out += group(depth);
-      else if (words[cmd] !== undefined) out += words[cmd];
-      else throw new Error(`Comando LaTeX ainda não suportado: \\${cmd}.`);
+      out += atom(c, depth, out);
     }
     if (braced) throw new Error("Expressão incompleta.");
     return out;
   }
-  return read(false, 0)
-    .replace(/\s+/g, " ")
+  const linear = read(false, 0)
+    .trim()
+    .replace(/\s*_\s*/g, "_")
     .replace(/\s*:\s*=\s*/g, " := ")
+    .replace(/(?<![:<>=!])=(?!=|$)/g, " == ")
+    .replace(/\s+/g, " ")
     .trim();
+  return canonicalLinear(linear);
 }

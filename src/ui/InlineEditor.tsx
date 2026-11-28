@@ -18,6 +18,7 @@ export interface EditTarget {
 }
 export interface EditorDraft {
   source?: string;
+  sourceFormat?: "latex";
   label?: string;
   text?: string;
   style?: Note["style"];
@@ -36,6 +37,8 @@ export function EditorFrame({
   children,
   tools,
   read,
+  notice,
+  recovery,
   multiline = false,
   ready = true,
   editorRef,
@@ -46,6 +49,8 @@ export function EditorFrame({
   children: ReactNode;
   tools?: ReactNode;
   read: () => EditorDraft;
+  notice?: string;
+  recovery?: ReactNode;
   multiline?: boolean;
   ready?: boolean;
 }) {
@@ -71,6 +76,9 @@ export function EditorFrame({
       role="group"
       aria-label={name}
       className="inline-editor"
+      onInputCapture={() => {
+        if (error) setError("");
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -92,10 +100,11 @@ export function EditorFrame({
       }}
     >
       {children}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
+      {(error || notice) && (
+        <div className="error" role="alert">
+          {notice || error}
+          {recovery}
+        </div>
       )}
       <div className="inline-tools">
         {tools}

@@ -1043,6 +1043,9 @@ kbd {
   background: white;
 }
 .inline-editor .error {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
   margin: 0;
 }
 .math-host math-field {

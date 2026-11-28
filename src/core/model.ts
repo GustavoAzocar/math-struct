@@ -22,6 +22,8 @@ interface Base {
 export interface Equation extends Base {
   kind: "equation";
   source: string;
+  sourceFormat?: "latex";
+  product?: "dot" | "juxtaposed";
   unit: string;
   precision: number;
   substitution: boolean;

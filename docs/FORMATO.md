@@ -40,13 +40,17 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 | Tipo | Campos próprios |
 |---|---|
-| `equation` | `source`, `unit`, `precision` e `substitution` |
+| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product` e `sourceFormat` descrevem a apresentação do produto e o formato de um rascunho visual |
 | `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
 | `summary` | `target` identifica a equação que fornece o resultado. Um vínculo externo colado em outra memória conserva o ID anterior em `missingTarget` e mantém `target` vazio até a escolha da nova origem |
 
 A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
+
+Um `=` final acrescenta `evaluate: true` em `syntax`. Uma comparação usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
+
+Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
 
 ## Exemplo mínimo
 

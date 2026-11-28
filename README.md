@@ -59,6 +59,8 @@ O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra 
 
 ## Cálculo e revisão
 
+Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, use **Multiplicação na folha** no inspetor. Uma expressão incompleta pode ser guardada como rascunho e retomada após reabrir o arquivo. [Gramática e exemplos de referência](docs/GRAMATICA.md)
+
 - Defina variáveis e funções com `:=`. Uma expressão isolada ou terminada em `=` exibe seu resultado. `M_max` possui subscrito literal. Use `;` entre argumentos e vírgula ou ponto para decimais.
 - Use `+`, `-`, `*`, `/`, `^`, parênteses, `sqrt`, `abs`, `sin`, `cos`, `tan`, `exp`, `ln`, `log`, `min` e `max`. `ln` é o logaritmo natural e `log` usa base 10. Há constantes `pi` e `e`. A multiplicação pode ser escrita como `q * L`. `qL` é um único nome.
 - Grandezas incluem comprimentos, massas, forças, tensões, tempos e ângulos, com unidades como mm, cm, m, kg, N, kN, kgf, tf, MPa, s, rad e deg. Indique a unidade de saída no inspetor, inclusive composta, como `kN*m`, `N/mm^2` ou `cm^4`. A precisão de apresentação é independente do valor usado nas contas seguintes.
