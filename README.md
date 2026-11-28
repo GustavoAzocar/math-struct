@@ -25,6 +25,14 @@ Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execut
 
 Na **Área livre**, arraste com a ferramenta **Mão** ou com o botão central do mouse para percorrer a memória. Use **Ctrl** (ou **⌘**) com a roda para aproximar um símbolo sob o ponteiro. Com o teclado, **Ctrl/⌘ + mais ou menos** aplica zoom no foco e as **setas** rolam a área quando não há regiões selecionadas. **Enquadrar conteúdo** (`Alt+1`) mostra todas as regiões. **Voltar à seleção** (`Alt+2`) centraliza a região e recupera o zoom que você usava antes de enquadrar. O botão **1:1** restaura 100%.
 
+### Editar na folha
+
+Dê dois cliques em uma região ou pressione **Enter** com a região em foco. O campo de edição aparece na mesma posição nas vistas **Área livre** e **Páginas**. Nas equações, escolha a notação matemática ou a entrada linear. Dois cliques na descrição editam o rótulo. **Shift+Enter** também abre o rótulo de equações, gráficos, imagens e vínculos quando estão em foco.
+
+No texto, **Enter** começa um parágrafo e **Shift+Enter** insere uma quebra de linha no mesmo parágrafo. A largura controla a quebra visual das linhas. Use a alça direita para ajustar a largura enquanto escreve. O seletor **Título de seção** transforma o texto em título.
+
+**Ctrl/⌘+Enter** ou o botão **Aplicar** confirma a edição. **Esc** cancela e devolve o foco à região. Em equações e rótulos, **Enter** também confirma. Ao selecionar outra região ou salvar, o MathStruct aplica a edição válida. **Desfazer** recupera o conteúdo anterior de uma vez.
+
 ### Selecionar e reorganizar regiões
 
 Arraste no espaço vazio para desenhar um retângulo: todas as regiões que ele tocar, mesmo parcialmente, entram na seleção. **Shift**, **Ctrl** ou **⌘ + clique** adicionam ou retiram uma região; o retângulo com modificador acrescenta regiões à seleção atual. O rodapé informa a quantidade selecionada. **Esc** limpa a seleção ou cancela a prévia de um arraste.

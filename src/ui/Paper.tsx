@@ -17,6 +17,8 @@ import {
   blockHeight,
   BODY_WIDTH,
   BODY_HEIGHT,
+  LINE_BREAK,
+  noteText,
   clamp,
   type Worksheet,
   type Sheet,
@@ -30,7 +32,13 @@ import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
-import { MathView } from "./MathView";
+import { MathView, VisualEditor } from "./MathView";
+import {
+  TextEditor,
+  textRange,
+  type EditField,
+  type ActiveEditor,
+} from "./InlineEditor";
 
 export interface RegionProps {
   results: Map<string, Result>;
@@ -51,7 +59,8 @@ export interface RegionProps {
   scale?: number;
   mark?: Point | null;
   onSelect?: (id: string, showInspector?: boolean, toggle?: boolean) => void;
-  onEdit?: (id: string) => void;
+  editing?: ActiveEditor;
+  onEdit?: (id: string, field?: EditField, range?: [number, number]) => void;
   onMove?: (id: string, x: number, y: number) => void;
   onResize?: (id: string, width: number) => void;
   onMark?: (p: Point) => void;
@@ -134,6 +143,7 @@ export function RegionLayer({
   mark,
   onSelect,
   onEdit,
+  editing,
   onMove,
   onResize,
   onMark,
@@ -190,8 +200,11 @@ export function RegionLayer({
     const handle = e.currentTarget,
       el = handle.closest(".block") as HTMLElement;
     const stage = el.closest<HTMLElement>(".free-stage");
-    el.focus({ preventScroll: true });
-    window.getSelection()?.removeAllRanges();
+    const editingResize = action === "resize" && editing?.target.id === b.id;
+    if (!editingResize) {
+      el.focus({ preventScroll: true });
+      window.getSelection()?.removeAllRanges();
+    }
     const start = point(e);
     let pointer = { clientX: e.clientX, clientY: e.clientY };
     let frame = 0;
@@ -205,7 +218,7 @@ export function RegionLayer({
         : [b];
     const memberIds = new Set(members.map((v) => v.id));
     const elements = new Set<HTMLElement>();
-    onSelect?.(b.id, false);
+    if (!editingResize) onSelect?.(b.id, false);
     suppressClick.current = true;
     let delta = { x: 0, y: 0 };
     handle.setPointerCapture(e.pointerId);
@@ -273,7 +286,7 @@ export function RegionLayer({
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", finish);
       handle.removeEventListener("pointercancel", finish);
-      window.removeEventListener("keydown", cancel);
+      window.removeEventListener("keydown", cancel, true);
       cleanup.current = null;
       for (const element of elements) element.style.transform = "";
       el.style.width = originalWidth;
@@ -292,6 +305,10 @@ export function RegionLayer({
     }
     function cancel(ev: KeyboardEvent) {
       if (ev.key !== "Escape") return;
+      if (editingResize) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
       finish(
         new globalThis.PointerEvent("pointercancel", {
           pointerId: e.pointerId,
@@ -306,7 +323,7 @@ export function RegionLayer({
           pointerId: e.pointerId,
         }),
       );
-    window.addEventListener("keydown", cancel);
+    window.addEventListener("keydown", cancel, true);
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", finish);
     handle.addEventListener("pointercancel", finish);
@@ -517,6 +534,12 @@ export function RegionLayer({
       {blocks.map((b) => {
         const r = results.get(b.id),
           ref = b.kind === "summary" ? results.get(b.target) : undefined;
+        const active = editing?.target.id === b.id ? editing : undefined;
+        const overview = compact && !active;
+        const label =
+          active?.target.field === "label" ? (
+            <TextEditor {...active} block={b} />
+          ) : null;
         return (
           <div
             key={b.id}
@@ -524,42 +547,52 @@ export function RegionLayer({
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
-            className={`block b-${b.kind} ${compact ? "overview-region" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
+            className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
               left: (b.x - origin.x) * factor,
               top: (b.y - origin.y) * factor,
-              width: compact ? Math.max(6, b.w * factor) : b.w,
-              height: compact
+              width: overview ? Math.max(6, b.w * factor) : b.w,
+              height: overview
                 ? Math.max(4, blockHeight(b) * factor)
                 : undefined,
-              scale: projected && !compact ? scale : undefined,
+              scale: projected && !overview ? scale : undefined,
             }}
             onClick={(e) => {
               e.stopPropagation();
               const selection = window.getSelection();
               onSelect?.(
                 b.id,
-                !(
-                  selection &&
-                  !selection.isCollapsed &&
-                  e.currentTarget.contains(selection.anchorNode)
-                ),
+                e.detail < 2 &&
+                  !(
+                    selection &&
+                    !selection.isCollapsed &&
+                    e.currentTarget.contains(selection.anchorNode)
+                  ),
                 e.shiftKey || e.ctrlKey || e.metaKey,
               );
             }}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              onEdit?.(b.id);
+              const element = e.target as Element;
+              if (element.closest("button")) return;
+              const field = element.closest<HTMLElement>("[data-edit-field]");
+              onEdit?.(
+                b.id,
+                field?.dataset.editField as EditField | undefined,
+                field ? textRange(field) : undefined,
+              );
             }}
             onKeyDown={(e) => {
               if (e.target === e.currentTarget && e.key === "Enter") {
                 e.preventDefault();
-                onSelect?.(b.id);
-                onEdit?.(b.id);
+                onEdit?.(
+                  b.id,
+                  e.shiftKey && b.kind !== "text" ? "label" : undefined,
+                );
               }
             }}
           >
-            {!compact && (
+            {!overview && (
               <>
                 {onMove && (
                   <button
@@ -581,6 +614,7 @@ export function RegionLayer({
                   <button
                     type="button"
                     className="resize"
+                    data-keep-editor={active ? true : undefined}
                     aria-label={"Redimensionar " + (b.label || "região")}
                     onPointerDown={(e) => gesture(e, b, "resize")}
                   >
@@ -588,10 +622,27 @@ export function RegionLayer({
                   </button>
                 )}
                 {b.kind === "text" &&
-                  (b.style === "heading" ? (
-                    <h2>{b.text}</h2>
+                  (active ? (
+                    <TextEditor {...active} block={b} />
                   ) : (
-                    <p className="note">{b.text}</p>
+                    <div
+                      className={
+                        b.style === "heading" ? "note-heading" : "note"
+                      }
+                      data-edit-field="text"
+                    >
+                      {noteText(b.text)
+                        .split("\n")
+                        .map((part, i) => {
+                          const Tag = b.style === "heading" ? "h2" : "p";
+                          return (
+                            <Tag key={i} data-paragraph>
+                              {part.replaceAll(LINE_BREAK, "\n")}
+                              {(!part || part.endsWith(LINE_BREAK)) && <br />}
+                            </Tag>
+                          );
+                        })}
+                    </div>
                   ))}
                 {b.kind === "image" && (
                   <>
@@ -610,19 +661,35 @@ export function RegionLayer({
                         Selecione uma imagem no inspetor.
                       </span>
                     )}
-                    {b.label && <small>{b.label}</small>}
+                    {label ||
+                      (b.label && (
+                        <small data-edit-field="label">{b.label}</small>
+                      ))}
                   </>
                 )}
                 {b.kind === "equation" && (
                   <>
-                    {b.label && <div className="field-label">{b.label}</div>}
-                    <EqView b={b} r={r} />
+                    {label ||
+                      (b.label && (
+                        <div className="field-label" data-edit-field="label">
+                          {b.label}
+                        </div>
+                      ))}
+                    {active?.target.field === "source" ? (
+                      <VisualEditor {...active} source={b.source} />
+                    ) : (
+                      <EqView b={b} r={r} />
+                    )}
                   </>
                 )}
                 {b.kind === "plot" && (
                   <>
                     <div className="plot-title">
-                      {b.label || "Gráfico XY"}
+                      {label || (
+                        <strong data-edit-field="label">
+                          {b.label || "Gráfico XY"}
+                        </strong>
+                      )}
                       <span>{b.expression}</span>
                     </div>
                     {r?.plot && (
@@ -637,7 +704,11 @@ export function RegionLayer({
                 {b.kind === "summary" && (
                   <div className="linked">
                     <div>
-                      <small>{b.label || "Resultado vinculado"}</small>
+                      {label || (
+                        <small data-edit-field="label">
+                          {b.label || "Resultado vinculado"}
+                        </small>
+                      )}
                       <strong>
                         {ref?.display ??
                           (ref?.error

@@ -388,7 +388,7 @@ export function FreeCanvas({
       return;
     e.preventDefault();
     e.stopPropagation();
-    el.focus({ preventScroll: true });
+    if (!actions.editing) el.focus({ preventScroll: true });
     el.setPointerCapture(e.pointerId);
     pan.current = {
       id: e.pointerId,

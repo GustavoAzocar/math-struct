@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { manualLineBreak } from "./InlineEditor";
 import {
   ArrowUpRight,
   ExternalLink,
@@ -55,7 +56,7 @@ function RegionWidth({
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <label className="field">
+    <label className="field" data-keep-editor>
       Largura (px)
       <input
         type="number"
@@ -81,6 +82,7 @@ interface Props {
   page: Sheet;
   paged: boolean;
   block?: Block;
+  pendingEquation?: boolean;
   results: Map<string, Result>;
   update: (patch: Partial<Block>, key?: string) => void;
   onOrder: (dir: number) => void;
@@ -99,6 +101,7 @@ export function Inspector({
   page,
   paged,
   block: b,
+  pendingEquation,
   results,
   update,
   onOrder,
@@ -112,7 +115,7 @@ export function Inspector({
   onClose,
   onSummary,
 }: Props) {
-  const r = b ? results.get(b.id) : undefined;
+  const r = b && !pendingEquation ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
   const allEquations = ordered(doc.blocks.filter((x) => x.kind === "equation"));
@@ -231,6 +234,11 @@ export function Inspector({
                 />
                 <span>Mostrar substituição</span>
               </label>
+              {pendingEquation && (
+                <p className="hint">
+                  Confirme a edição para recalcular o resultado.
+                </p>
+              )}
               {r?.error ? (
                 <p className="error">{r.error}</p>
               ) : (
@@ -271,6 +279,7 @@ export function Inspector({
                   rows={5}
                   value={b.text}
                   maxLength={4000}
+                  onKeyDown={(e) => manualLineBreak(e, (v) => input("text", v))}
                   onChange={(e) => input("text", e.target.value)}
                 />
               </label>
