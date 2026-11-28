@@ -14,6 +14,7 @@ export type EditField = "source" | "text" | "label";
 export interface EditTarget {
   id: string;
   field: EditField;
+  linear?: boolean;
   range?: [number, number];
 }
 export interface EditorDraft {
@@ -30,6 +31,7 @@ export interface EditorActions {
   editorRef: Ref<EditorHandle>;
   onApply: (patch: EditorDraft, restoreFocus: boolean) => void;
   onCancel: () => void;
+  onNext?: (linear: boolean) => void;
 }
 
 export function EditorFrame({
@@ -41,6 +43,8 @@ export function EditorFrame({
   recovery,
   multiline = false,
   ready = true,
+  toggleNotation,
+  continueEditing,
   editorRef,
   onApply,
   onCancel,
@@ -53,6 +57,8 @@ export function EditorFrame({
   recovery?: ReactNode;
   multiline?: boolean;
   ready?: boolean;
+  toggleNotation?: () => void;
+  continueEditing?: () => void;
 }) {
   const [error, setError] = useState("");
   const frame = useRef<HTMLDivElement>(null);
@@ -84,7 +90,18 @@ export function EditorFrame({
       onDoubleClick={(e) => e.stopPropagation()}
       onKeyDownCapture={(e) => {
         if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
-        if (e.key === "Escape") {
+        if (
+          toggleNotation &&
+          e.altKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.shiftKey &&
+          e.code === "KeyM"
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) toggleNotation();
+        } else if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
           onCancel();
@@ -95,7 +112,15 @@ export function EditorFrame({
         ) {
           e.preventDefault();
           e.stopPropagation();
-          apply();
+          if (
+            continueEditing &&
+            e.shiftKey &&
+            !e.ctrlKey &&
+            !e.metaKey &&
+            !e.altKey
+          ) {
+            if (!e.repeat && apply(false)) continueEditing();
+          } else apply();
         }
       }}
     >
