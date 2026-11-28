@@ -5,157 +5,42 @@ import math, {
 } from "mathjs/lib/browser/math.js";
 import type { Equation, Plot, Worksheet } from "./model";
 import { ordered } from "./model";
+import { fromLatex } from "./latex";
 
-const identifier = /^[\p{L}][\p{L}\p{N}_]*$/u;
-const units = new Set(
-  "mm cm dm m km in ft mm2 cm2 m2 mm3 cm3 m3 kg g mg N kN MN kgf tf Pa kPa MPa GPa psi s ms min h Hz rad deg K A V W kW J kJ L l mL".split(
-    " ",
-  ),
-);
-const listed = [...units].sort((a, b) => b.length - a.length).join("|");
-const unitTerm = `(?:${listed})(?![\\p{L}\\p{N}_])(?:\\s*\\^\\s*-?\\d+)?`;
-const quantitySuffix = new RegExp(
-  `(\\d)\\s+(${unitTerm}(?:\\s*[*/]\\s*${unitTerm})*)`,
-  "gu",
-);
-const namesOfUnits = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:${listed})(?![\\p{L}\\p{N}_])`,
-  "gu",
-);
-const builtins = new Set([
-  "sin",
-  "cos",
-  "tan",
-  "abs",
-  "sqrt",
-  "exp",
-  "ln",
-  "log",
-  "min",
-  "max",
-]);
-const constants = new Map([
-  ["pi", Math.PI],
-  ["e", Math.E],
-]);
-const greek: Record<string, string> = {
-  pi: "π",
-  omega: "ω",
-  omega_d: "ω_d",
-  zeta: "ζ",
-  alpha: "α",
-  beta: "β",
-  gamma: "γ",
-  theta: "θ",
-  sigma: "σ",
-  delta: "δ",
-  phi: "φ",
-};
-const greekInput: Record<string, string> = {
-  π: "pi",
-  ω: "omega",
-  ζ: "zeta",
-  α: "alpha",
-  β: "beta",
-  γ: "gamma",
-  θ: "theta",
-  σ: "sigma",
-  δ: "delta",
-  φ: "phi",
-};
-function canonicalNames(source: string) {
-  return source.replace(/[πωζαβγθσδφ]/gu, (value) => greekInput[value]);
-}
-export function prettyName(name: string) {
-  return greek[name] ?? name;
-}
+import {
+  builtins,
+  constants,
+  greekNames,
+  identifier,
+  isUnitName,
+  normal,
+  operatorRank,
+  statement,
+  tree,
+} from "./syntax";
+export { isUnitName, normal, prettyName, statement, tree } from "./syntax";
+
 export function mathName(name: string): string {
-  const [first, ...rest] = prettyName(name).split("_");
-  const base = first.length > 1 ? `\\mathit{${first}}` : first;
+  const [first, ...rest] = name.split("_");
+  const base = greekNames.has(first)
+    ? "\\" + first
+    : first.length > 1
+      ? `\\mathit{${first}}`
+      : first;
+  if (rest.length === 1 && !rest[0]) return base + "\\_";
   return rest.length ? `${base}_{\\mathrm{${rest.join("\\_")}}}` : base;
-}
-export function normal(source: string) {
-  return canonicalNames(source)
-    .trim()
-    .replaceAll("−", "-")
-    .replace(/[·×⋅]/g, "*")
-    .replaceAll("÷", "/")
-    .replaceAll("²", "^2")
-    .replaceAll("³", "^3")
-    .replaceAll("⁴", "^4")
-    .replace(/(\d),(?=\d)/g, "$1.")
-    .replaceAll(";", ",")
-    .replaceAll("π", "pi");
-}
-export function isUnitName(name: string) {
-  return units.has(name);
 }
 function unitKey(name: string) {
   return name === "tf" ? "kgf" : name.replace(/^([cm]*m)([23])$/, "$1^$2");
 }
 function unitQuantity(name: string): Unit {
-  if (!units.has(name)) throw new Error(`Unidade desconhecida: ${name}.`);
+  if (!isUnitName(name)) throw new Error(`Unidade desconhecida: ${name}.`);
   return math.unit(name === "tf" ? 1000 : 1, unitKey(name));
 }
 function outputUnit(raw: string) {
   const u = normal(raw).replace(/\b(mm|cm|m)([23])\b/g, "$1^$2");
   if (u === "1") return "";
   return u;
-}
-const trees = new Map<string, MathNode>();
-export function tree(source: string): MathNode {
-  const norm = normal(source);
-  if (!norm || norm.length > 1200)
-    throw new Error("A expressão deve ter entre 1 e 1.200 caracteres.");
-  const cached = trees.get(norm);
-  if (cached) return cached;
-  const tagged = norm
-    .replace(/@([\p{L}][\p{L}\d]*)/gu, "u__$1")
-    .replace(
-      quantitySuffix,
-      (_, n: string, suffix: string) =>
-        n + " " + suffix.replace(namesOfUnits, (name) => "u__" + name),
-    );
-  let node: MathNode;
-  try {
-    node = math.parse(tagged);
-  } catch {
-    throw new Error("Expressão incompleta ou com sintaxe inválida.");
-  }
-  if (trees.size > 2048) trees.clear();
-  trees.set(norm, node);
-  return node;
-}
-export function statement(source: string) {
-  const clean = canonicalNames(source)
-    .trim()
-    .replace(/:(?!=)/, ":=")
-    .replace(/(?<!:)=$/, "")
-    .trim();
-  const at = clean.indexOf(":=");
-  if (at < 0) return { name: "", params: null, body: clean };
-  const lhs = clean.slice(0, at).trim();
-  const match = /^([\p{L}][\p{L}\p{N}_]*)(?:\(([^()]*)\))?$/u.exec(lhs);
-  if (
-    !match ||
-    match[1].startsWith("u__") ||
-    constants.has(match[1]) ||
-    builtins.has(match[1])
-  )
-    throw new Error(
-      "Use um nome de variável ou uma função, como M(x), antes de :=.",
-    );
-  const params =
-    match[2] === undefined ? null : match[2].split(/[;,]/).map((x) => x.trim());
-  if (
-    params &&
-    (!params.length ||
-      params.length > 6 ||
-      params.some((p) => !identifier.test(p) || p.startsWith("u__")) ||
-      new Set(params).size !== params.length)
-  )
-    throw new Error("Confira os argumentos da função.");
-  return { name: match[1], params, body: clean.slice(at + 2).trim() };
 }
 export interface Binding {
   id: string;
@@ -172,6 +57,7 @@ interface DefinitionReferences {
 }
 export interface Result extends DefinitionReferences {
   name?: string;
+  evaluate?: boolean;
   latex: string;
   value?: Scalar;
   number?: number;
@@ -275,6 +161,8 @@ function operate(op: string, args: Scalar[]): Scalar {
       return math.divide(a, b);
     case "^":
       return math.pow(a, numeric(b));
+    case "==":
+      return math.equal(a, b) ? 1 : 0;
     default:
       throw new Error("Operador fora do conjunto numérico desta versão.");
   }
@@ -339,7 +227,7 @@ function symbol(
     return binding.value;
   }
   if (constants.has(name)) return constants.get(name)!;
-  if (units.has(name)) return unitQuantity(name);
+  if (isUnitName(name)) return unitQuantity(name);
   throw new UnresolvedName(name);
 }
 function resolveFunction(
@@ -407,7 +295,10 @@ function references(
     )
   )
     throw new Error("Tipo de expressão não suportado.");
-  if (n.type === "OperatorNode" && !["+", "-", "*", "/", "^"].includes(n.op!))
+  if (
+    n.type === "OperatorNode" &&
+    !["+", "-", "*", "/", "^", "=="].includes(n.op!)
+  )
     throw new Error("Operador não suportado.");
   for (const c of n.args ?? []) references(c, scope, params, refs, depth + 1);
   if (n.content) references(n.content, scope, params, refs, depth + 1);
@@ -428,68 +319,88 @@ function texNumber(n: number, p = 12) {
 export function texValue(n: number, u: string, p = 4) {
   return texNumber(n, p) + (u ? "\\," + texUnit(u) : "");
 }
+// Input constants must survive a visual edit with every significant digit.
+function inputNumber(value: number) {
+  return String(value).replace(".", "{,}").replace("e", "\\mathrm{E}");
+}
 export function tex(
-  n: MathNode,
+  root: MathNode,
   scope?: Scope,
   replacing = false,
   parent = 0,
+  product: Equation["product"] = "dot",
 ): string {
-  if (n.type === "ParenthesisNode")
-    return `\\left(${tex(n.content!, scope, replacing)}\\right)`;
-  if (n.type === "ConstantNode") return texNumber(Number(n.value));
-  if (n.type === "SymbolNode") {
-    const name = n.name!,
-      b = scope?.get(name);
-    if (replacing && b?.value !== undefined) {
-      const v = measure(b.value);
-      return `\\left(${texValue(v.n, v.u, 9)}\\right)`;
+  function write(n: MathNode, parent = 0): string {
+    if (n.type === "ParenthesisNode") return write(n.content!, parent);
+    if (n.type === "ConstantNode") return inputNumber(n.value!);
+    if (n.type === "SymbolNode") {
+      const name = n.name!,
+        b = scope?.get(name);
+      if (replacing && b?.value !== undefined) {
+        const v = measure(b.value);
+        return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
+      }
+      if (name.startsWith("u__") || (scope && isUnitName(name) && !b))
+        return texUnit(name.replace(/^u__/, ""));
+      return mathName(name);
     }
-    if (name.startsWith("u__") || (scope && units.has(name) && !b))
-      return texUnit(name.replace(/^u__/, ""));
-    return mathName(name);
+    const args = n.args!;
+    if (n.type === "FunctionNode" && typeof n.fn === "object") {
+      const name = n.fn.name;
+      if (name === "sqrt" && args.length === 1)
+        return "\\sqrt{" + write(args[0]) + "}";
+      const label = builtins.has(name)
+        ? "\\operatorname{" + name + "}"
+        : mathName(name);
+      return (
+        label +
+        "\\left(" +
+        args.map((a) => write(a)).join("\\,;\\,") +
+        "\\right)"
+      );
+    }
+    const op = n.op!;
+    const rank = operatorRank(op, args.length);
+    let out: string;
+    if (args.length === 1) out = op + write(args[0], rank);
+    else if (op === "/")
+      out = "\\frac{" + write(args[0]) + "}{" + write(args[1]) + "}";
+    else if (op === "^")
+      out = "{" + write(args[0], rank + 1) + "}^{" + write(args[1]) + "}";
+    else {
+      let sign = op === "==" ? "=" : op;
+      let right = write(args[1], rank + 1);
+      if (op === "*") {
+        const quantity =
+          args[1].type === "SymbolNode" && args[1].name?.startsWith("u__");
+        sign = quantity || product === "juxtaposed" ? "\\," : "\\cdot ";
+        if (product === "juxtaposed" && /^[{]*[+\-\d]/.test(right))
+          right = "\\left(" + right + "\\right)";
+      }
+      out = write(args[0], rank + (op === "==" ? 1 : 0)) + sign + right;
+    }
+    return rank < parent ? "\\left(" + out + "\\right)" : out;
   }
-  const args = n.args ?? [];
-  if (n.type === "FunctionNode" && typeof n.fn === "object") {
-    const name = n.fn.name;
-    if (name === "sqrt" && args.length === 1)
-      return `\\sqrt{${tex(args[0], scope, replacing)}}`;
-    const label = builtins.has(name)
-      ? `\\operatorname{${name}}`
-      : mathName(name);
-    return `${label}\\left(${args.map((a) => tex(a, scope, replacing)).join("\\,;\\,")}\\right)`;
-  }
-  if (n.type !== "OperatorNode") return "";
-  const op = n.op!,
-    rank =
-      args.length === 1
-        ? 3
-        : ({ "+": 1, "-": 1, "*": 2, "/": 2, "^": 4 }[op] ?? 0);
-  let out: string;
-  if (args.length === 1) out = op + tex(args[0], scope, replacing, rank);
-  else if (op === "/")
-    out = `\\frac{${tex(args[0], scope, replacing)}}{${tex(args[1], scope, replacing)}}`;
-  else if (op === "^")
-    out = `{${tex(args[0], scope, replacing, 5)}}^{${tex(args[1], scope, replacing)}}`;
-  else {
-    const space =
-      op === "*" &&
-      args[1].type === "SymbolNode" &&
-      args[1].name?.startsWith("u__");
-    out =
-      tex(args[0], scope, replacing, rank) +
-      (op === "*" ? (space ? "\\," : "\\cdot ") : op) +
-      tex(args[1], scope, replacing, rank + (op === "-" ? 1 : 0));
-  }
-  return rank < parent ? `\\left(${out}\\right)` : out;
+  return write(root, parent);
+}
+function statementLatex(
+  s: ReturnType<typeof statement>,
+  n: MathNode,
+  scope?: Scope,
+  product?: Equation["product"],
+) {
+  const left = s.name
+    ? mathName(s.name) +
+      (s.params
+        ? "\\left(" + s.params.map(mathName).join(";") + "\\right)"
+        : "") +
+      "\\coloneq "
+    : "";
+  return left + tex(n, scope, false, 0, product);
 }
 export function expressionLatex(source: string, scope?: Scope) {
   const s = statement(source);
-  const left = s.name
-    ? mathName(s.name) +
-      (s.params ? `\\left(${s.params.map(mathName).join(";")}\\right)` : "") +
-      "\\coloneq "
-    : "";
-  return left + tex(tree(s.body), scope);
+  return statementLatex(s, tree(s.body), scope) + (s.evaluate ? "=" : "");
 }
 function message(e: unknown) {
   if (e instanceof UnresolvedName) return e.message;
@@ -514,6 +425,14 @@ function recordError(result: Result, error: unknown, regionId: string) {
     };
   }
 }
+function definitionName(b: Equation) {
+  if (b.sourceFormat !== "latex") return statement(b.source).name;
+  // A partial visual redefinition still shadows the previous value of that name.
+  const at = /\\coloneqq?\b|:=/.exec(b.source);
+  return at
+    ? statement(fromLatex(b.source.slice(0, at.index)) + " :=").name
+    : "";
+}
 function equation(b: Equation, scope: Scope): Result {
   const result: Result = {
     latex: "",
@@ -522,13 +441,21 @@ function equation(b: Equation, scope: Scope): Result {
   };
   let name = "";
   try {
+    if (b.sourceFormat === "latex") {
+      name = definitionName(b);
+      tree(statement(fromLatex(b.source)).body);
+      throw new Error(
+        "Confirme o rascunho no editor matemático para calcular.",
+      );
+    }
     const s = statement(b.source);
     name = s.name;
     result.name = name;
+    result.evaluate = s.evaluate;
     const n = tree(s.body);
     const definitionScope = s.params ? new Map(scope) : scope;
     for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
-    result.latex = expressionLatex(b.source, definitionScope);
+    result.latex = statementLatex(s, n, definitionScope, b.product);
     if (s.params) {
       references(n, definitionScope, s.params, result);
       scope.set(name, {
@@ -546,7 +473,7 @@ function equation(b: Equation, scope: Scope): Result {
           numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
       });
       if (b.substitution && result.dependencies.size)
-        result.substitution = tex(n, scope, true);
+        result.substitution = tex(n, scope, true, 0, b.product);
       if (name) scope.set(name, { id: b.id, value });
     }
   } catch (e) {
@@ -617,7 +544,7 @@ export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
   for (const b of regions)
     if (b.kind === "equation") {
       try {
-        const name = statement(b.source).name;
+        const name = definitionName(b);
         if (name && !scope.has(name))
           scope.set(name, { id: b.id, pending: true });
       } catch {

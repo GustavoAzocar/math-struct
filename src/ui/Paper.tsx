@@ -83,6 +83,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
   const cleanUnit = (u: string) => u.replace(/[@\s]/g, "").replaceAll("·", "*");
   const compact = Boolean(
     r?.name &&
+      !r.evaluate &&
       literal &&
       !r.dependencies.size &&
       !b.substitution &&
@@ -95,7 +96,9 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           b.source.length > 75 ? "formula-line long-formula" : "formula-line"
         }
         role="math"
-        aria-label={b.source + (r?.display ? " = " + r.display : "")}
+        aria-label={
+          b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
+        }
       >
         {r?.latex ? <MathView latex={r.latex} /> : <code>{b.source}</code>}
         {r?.display && !compact && (
@@ -676,7 +679,11 @@ export function RegionLayer({
                         </div>
                       ))}
                     {active?.target.field === "source" ? (
-                      <VisualEditor {...active} source={b.source} />
+                      <VisualEditor
+                        {...active}
+                        source={b.source}
+                        sourceFormat={b.sourceFormat}
+                      />
                     ) : (
                       <EqView b={b} r={r} />
                     )}

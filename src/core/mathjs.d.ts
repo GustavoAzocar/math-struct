@@ -13,7 +13,7 @@ declare module "mathjs/lib/browser/math.js" {
     value?: number;
     name?: string;
     op?: string;
-    fn?: { name: string } | string;
+    fn?: { type: string; name: string } | string;
     args?: MathNode[];
     content?: MathNode;
     toTex(options?: { parenthesis?: string; implicit?: string }): string;
@@ -22,6 +22,7 @@ declare module "mathjs/lib/browser/math.js" {
   interface MathEngine {
     parse(source: string): MathNode;
     unit(value: number, unit: string): Unit;
+    equal(a: Scalar, b: Scalar): boolean;
     add(a: Scalar, b: Scalar): Scalar;
     subtract(a: Scalar, b: Scalar): Scalar;
     multiply(a: Scalar, b: Scalar): Scalar;

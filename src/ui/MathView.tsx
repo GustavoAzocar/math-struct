@@ -8,7 +8,8 @@ import {
 } from "react";
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
-import { expressionLatex, statement, tree } from "../core/engine";
+import { expressionLatex } from "../core/engine";
+import { statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
 
 export const PrintMath = createContext(false);
@@ -49,15 +50,17 @@ export function MathView({ latex }: { latex: string }) {
 }
 export function VisualEditor({
   source,
+  sourceFormat,
   onDraft,
   ...actions
-}: ActiveEditor & { source: string }) {
+}: ActiveEditor & { source: string; sourceFormat?: "latex" }) {
   const host = useRef<HTMLDivElement>(null),
     field = useRef<MathfieldElement | null>(null);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
     [mode, setMode] = useState<"visual" | "linear">("visual");
+  const rawLatex = useRef(sourceFormat === "latex");
   const draft = useRef(source),
     initialLatex = useRef("");
   useEffect(() => {
@@ -77,9 +80,14 @@ export function VisualEditor({
         }
       };
       try {
-        input.value = draft.current ? expressionLatex(draft.current) : "";
-      } catch {
-        input.value = draft.current;
+        input.value =
+          rawLatex.current || !draft.current
+            ? draft.current
+            : expressionLatex(draft.current);
+      } catch (e) {
+        setError((e as Error).message);
+        setMode("linear");
+        return;
       }
       host.current.replaceChildren(input);
       field.current = input;
@@ -95,19 +103,43 @@ export function VisualEditor({
   function value() {
     if (mode === "linear") return linear;
     const latex = field.current?.getValue() ?? "";
-    return latex === initialLatex.current ? draft.current : fromLatex(latex);
+    return !rawLatex.current && latex === initialLatex.current
+      ? draft.current
+      : fromLatex(latex);
   }
   function read() {
     const s = value();
     if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
-    if (s !== source && s.trim()) tree(statement(s).body);
-    return { source: s };
+    if (s.trim()) tree(statement(s).body);
+    return { source: s, sourceFormat: undefined };
+  }
+  function keepDraft() {
+    const raw = mode === "visual";
+    let content = linear;
+    if (raw) {
+      const latex = field.current?.getValue() ?? "";
+      content =
+        rawLatex.current && latex === initialLatex.current
+          ? draft.current
+          : latex;
+    }
+    if (content.length > 1200) {
+      setError("O rascunho excede 1200 caracteres.");
+      return;
+    }
+    actions.onApply(
+      { source: content, sourceFormat: raw ? "latex" : undefined },
+      true,
+    );
   }
   function toggle(next: "linear" | "visual") {
     if (mode === next) return;
     try {
-      draft.current = value();
-      setLinear(draft.current);
+      const nextSource = value();
+      if (next === "visual" && nextSource.trim()) expressionLatex(nextSource);
+      rawLatex.current = false;
+      draft.current = nextSource;
+      setLinear(nextSource);
       setReady(false);
       setMode(next);
       setError("");
@@ -120,6 +152,12 @@ export function VisualEditor({
       {...actions}
       name="Editor de equação"
       read={read}
+      notice={error}
+      recovery={
+        <button type="button" className="text-button" onClick={keepDraft}>
+          Guardar rascunho
+        </button>
+      }
       ready={mode === "linear" || ready}
       tools={
         <>
@@ -144,14 +182,13 @@ export function VisualEditor({
             className="math-host"
             ref={host}
             onInput={() => {
+              setError("");
               const latex = field.current?.getValue() ?? "";
-              let source = latex;
               try {
-                source = value();
+                onDraft({ source: value(), sourceFormat: undefined });
               } catch {
-                /* An unfinished template can still be edited. */
+                onDraft({ source: latex, sourceFormat: "latex" });
               }
-              onDraft({ source });
             }}
           />
           <details className="math-symbols">
@@ -159,6 +196,7 @@ export function VisualEditor({
             <div className="palette">
               {[
                 [":=", "\\coloneq"],
+                ["=", "="],
                 ["a/b", "\\frac{#?}{#?}"],
                 ["x²", "^{2}"],
                 ["√", "\\sqrt{#?}"],
@@ -190,15 +228,11 @@ export function VisualEditor({
           value={linear}
           maxLength={1200}
           onChange={(e) => {
+            setError("");
             setLinear(e.target.value);
-            onDraft({ source: e.target.value });
+            onDraft({ source: e.target.value, sourceFormat: undefined });
           }}
         />
-      )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
       )}
     </EditorFrame>
   );

@@ -65,9 +65,21 @@ function readBlock(
     case "equation": {
       if (typeof b.substitution !== "boolean" || !Number.isInteger(b.precision))
         throw new Error("Opções de equação inválidas.");
+      if (
+        b.product !== undefined &&
+        b.product !== "dot" &&
+        b.product !== "juxtaposed"
+      )
+        throw new Error("Apresentação do produto inválida.");
+      if (b.sourceFormat !== undefined && b.sourceFormat !== "latex")
+        throw new Error("Formato de rascunho desconhecido.");
       return {
         ...base,
         kind: b.kind,
+        ...(b.product === undefined ? {} : { product: b.product }),
+        ...(b.sourceFormat === undefined
+          ? {}
+          : { sourceFormat: b.sourceFormat }),
         source: str(b.source),
         unit: str(b.unit, 100),
         precision: num(b.precision, 1, 12),
@@ -224,7 +236,13 @@ export function deserializeRegions(input: string): RegionTransfer {
 
 export function serialize(d: Worksheet) {
   const blocks = d.blocks.map((b) =>
-    b.kind === "equation" ? { ...b, syntax: formulaSyntax(b.source) } : b,
+    b.kind === "equation"
+      ? {
+          ...b,
+          syntax:
+            b.sourceFormat === "latex" ? undefined : formulaSyntax(b.source),
+        }
+      : b,
   );
   return JSON.stringify({ ...d, blocks }, null, 2) + "\n";
 }
