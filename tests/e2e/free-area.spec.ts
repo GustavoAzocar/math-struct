@@ -102,7 +102,9 @@ test("marca, move e alarga além do A4 com zoom, salva e reabre nas coordenadas 
   await scrollTo(page, 0, 2500);
   await markAt(page, 138, 2448, 1.2);
   await page.getByRole("button", { name: "Inserir texto" }).click();
-  await page.getByLabel("Conteúdo").fill("Nota abaixo da segunda folha");
+  await page
+    .getByRole("textbox", { name: "Conteúdo", exact: true })
+    .fill("Nota abaixo da segunda folha");
   const wait = page.waitForEvent("download");
   await page.getByRole("button", { name: "Salvar", exact: true }).click();
   const bytes = await readFile((await (await wait).path())!);

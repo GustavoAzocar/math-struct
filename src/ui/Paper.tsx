@@ -12,6 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  blockHeight,
   clamp,
   type Worksheet,
   type Sheet,
@@ -91,6 +92,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
 }
 export function RegionLayer({
   className,
+  projected = false,
   blocks,
   origin,
   results,
@@ -107,9 +109,14 @@ export function RegionLayer({
   onJump,
 }: RegionProps & {
   className: string;
+  projected?: boolean;
   blocks: readonly Block[];
   origin: Point;
 }) {
+  // In the free view project positions before applying CSS limits. Paged sheets
+  // already scale the enclosing paper as a whole.
+  const factor = projected ? scale : 1;
+  const compact = projected && scale < 0.08;
   const body = useRef<HTMLDivElement>(null);
   const space = useRef({ origin, scale });
   useLayoutEffect(() => {
@@ -253,7 +260,10 @@ export function RegionLayer({
       {mark && (
         <i
           className="insertion"
-          style={{ left: mark.x - origin.x, top: mark.y - origin.y }}
+          style={{
+            left: (mark.x - origin.x) * factor,
+            top: (mark.y - origin.y) * factor,
+          }}
         />
       )}
       {blocks.map((b) => {
@@ -266,8 +276,16 @@ export function RegionLayer({
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
-            className={`block b-${b.kind} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
-            style={{ left: b.x - origin.x, top: b.y - origin.y, width: b.w }}
+            className={`block b-${b.kind} ${compact ? "overview-region" : ""} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
+            style={{
+              left: (b.x - origin.x) * factor,
+              top: (b.y - origin.y) * factor,
+              width: compact ? Math.max(6, b.w * factor) : b.w,
+              height: compact
+                ? Math.max(4, blockHeight(b) * factor)
+                : undefined,
+              scale: projected && !compact ? scale : undefined,
+            }}
             onClick={(e) => {
               e.stopPropagation();
               const selection = window.getSelection();
@@ -292,102 +310,106 @@ export function RegionLayer({
               }
             }}
           >
-            {onMove && (
-              <button
-                className="drag"
-                aria-label={"Mover " + (b.label || "região")}
-                onPointerDown={(e) => gesture(e, b, "move")}
-              >
-                <GripVertical size={15} aria-hidden="true" />
-              </button>
-            )}
-            {onResize && (
-              <button
-                type="button"
-                className="resize"
-                aria-label={"Redimensionar " + (b.label || "região")}
-                onPointerDown={(e) => gesture(e, b, "resize")}
-              >
-                <MoveHorizontal size={14} aria-hidden="true" />
-              </button>
-            )}
-            {b.kind === "text" &&
-              (b.style === "heading" ? (
-                <h2>{b.text}</h2>
-              ) : (
-                <p className="note">{b.text}</p>
-              ))}
-            {b.kind === "image" && (
+            {!compact && (
               <>
-                {b.src.startsWith("sketch:") ? (
-                  <div style={{ height: b.height }}>
-                    <Sketch kind={b.src} />
-                  </div>
-                ) : b.src ? (
-                  <img
-                    src={b.src}
-                    alt={b.label || "Imagem incorporada"}
-                    style={{ height: b.height }}
-                  />
-                ) : (
-                  <span className="placeholder">
-                    Selecione uma imagem no inspetor.
-                  </span>
-                )}
-                {b.label && <small>{b.label}</small>}
-              </>
-            )}
-            {b.kind === "equation" && (
-              <>
-                {b.label && <div className="field-label">{b.label}</div>}
-                <EqView b={b} r={r} />
-              </>
-            )}
-            {b.kind === "plot" && (
-              <>
-                <div className="plot-title">
-                  {b.label || "Gráfico XY"}
-                  <span>{b.expression}</span>
-                </div>
-                {r?.plot && (
-                  <Chart
-                    curve={r.plot}
-                    width={b.w - 14}
-                    variable={b.variable}
-                  />
-                )}
-              </>
-            )}
-            {b.kind === "summary" && (
-              <div className="linked">
-                <div>
-                  <small>{b.label || "Resultado vinculado"}</small>
-                  <strong>
-                    {ref?.display ??
-                      (ref?.error
-                        ? "Resultado inválido"
-                        : "Escolha uma equação")}
-                  </strong>
-                </div>
-                {ref?.display && onJump && (
+                {onMove && (
                   <button
-                    title="Ir à equação de origem"
-                    aria-label="Ir à equação de origem"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onJump?.(b.target);
-                    }}
+                    className="drag"
+                    aria-label={"Mover " + (b.label || "região")}
+                    onPointerDown={(e) => gesture(e, b, "move")}
                   >
-                    <ArrowUpRight size={17} />
+                    <GripVertical size={15} aria-hidden="true" />
                   </button>
                 )}
-              </div>
-            )}
-            {r?.error && (
-              <div className="formula-error">
-                <TriangleAlert size={13} />
-                {r.error}
-              </div>
+                {onResize && (
+                  <button
+                    type="button"
+                    className="resize"
+                    aria-label={"Redimensionar " + (b.label || "região")}
+                    onPointerDown={(e) => gesture(e, b, "resize")}
+                  >
+                    <MoveHorizontal size={14} aria-hidden="true" />
+                  </button>
+                )}
+                {b.kind === "text" &&
+                  (b.style === "heading" ? (
+                    <h2>{b.text}</h2>
+                  ) : (
+                    <p className="note">{b.text}</p>
+                  ))}
+                {b.kind === "image" && (
+                  <>
+                    {b.src.startsWith("sketch:") ? (
+                      <div style={{ height: b.height }}>
+                        <Sketch kind={b.src} />
+                      </div>
+                    ) : b.src ? (
+                      <img
+                        src={b.src}
+                        alt={b.label || "Imagem incorporada"}
+                        style={{ height: b.height }}
+                      />
+                    ) : (
+                      <span className="placeholder">
+                        Selecione uma imagem no inspetor.
+                      </span>
+                    )}
+                    {b.label && <small>{b.label}</small>}
+                  </>
+                )}
+                {b.kind === "equation" && (
+                  <>
+                    {b.label && <div className="field-label">{b.label}</div>}
+                    <EqView b={b} r={r} />
+                  </>
+                )}
+                {b.kind === "plot" && (
+                  <>
+                    <div className="plot-title">
+                      {b.label || "Gráfico XY"}
+                      <span>{b.expression}</span>
+                    </div>
+                    {r?.plot && (
+                      <Chart
+                        curve={r.plot}
+                        width={b.w - 14}
+                        variable={b.variable}
+                      />
+                    )}
+                  </>
+                )}
+                {b.kind === "summary" && (
+                  <div className="linked">
+                    <div>
+                      <small>{b.label || "Resultado vinculado"}</small>
+                      <strong>
+                        {ref?.display ??
+                          (ref?.error
+                            ? "Resultado inválido"
+                            : "Escolha uma equação")}
+                      </strong>
+                    </div>
+                    {ref?.display && onJump && (
+                      <button
+                        title="Ir à equação de origem"
+                        aria-label="Ir à equação de origem"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onJump?.(b.target);
+                        }}
+                      >
+                        <ArrowUpRight size={17} />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {r?.error && (
+                  <div className="formula-error">
+                    <TriangleAlert size={13} />
+                    {r.error}
+                  </div>
+                )}
+              </>
             )}
           </div>
         );

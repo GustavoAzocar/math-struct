@@ -157,7 +157,9 @@ test("adiciona texto, imagem e equação, move na grade e recupera pelo históri
   await page
     .getByRole("button", { name: "Inserir texto", exact: true })
     .click();
-  await page.getByLabel("Conteúdo").fill("Hipótese de projeto");
+  await page
+    .getByRole("textbox", { name: "Conteúdo", exact: true })
+    .fill("Hipótese de projeto");
   const first = page.locator(".editor-paper .b-text");
   await expect(first).toHaveText("Hipótese de projeto");
   const handle = first.getByRole("button", { name: /Mover/ });
@@ -316,7 +318,9 @@ test("inserir, reordenar e excluir páginas conserva posições locais e o hist�
   await page.getByRole("button", { name: "Nova página" }).click();
   await page.getByLabel("Título da página").fill("Fechamento");
   await page.getByRole("button", { name: "Inserir texto" }).click();
-  await page.getByLabel("Conteúdo").fill("Fim do ensaio");
+  await page
+    .getByRole("textbox", { name: "Conteúdo", exact: true })
+    .fill("Fim do ensaio");
   await page.getByText("Posição e tamanho", { exact: true }).click();
   await expect(page.getByLabel("Y (px)", { exact: true })).toHaveValue("2246");
   await expect(editor.locator(".b-text")).toHaveCSS("top", "0px");

@@ -12,6 +12,9 @@ import {
   FileText,
   FolderOpen,
   Grid2X2,
+  Hand,
+  Shrink,
+  LocateFixed,
   Image as ImageIcon,
   Link2,
   ListTree,
@@ -60,6 +63,7 @@ import { PrintMath, VisualEditor } from "./MathView";
 import { Paper, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
 import { useDocument } from "./useDocument";
+import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
 type Modal = "help" | "examples" | "replace" | null;
 const instruments = [
@@ -79,6 +83,8 @@ export function App() {
     [selection, setSelection] = useState(""),
     [insp, setInsp] = useState(false);
   const [free, setFree] = useState(true);
+  const [hand, setHand] = useState(false);
+  const [freeZoom, setFreeZoom] = useState(1);
   const [outlines, setOutlines] = useState(false);
   const [printing, setPrinting] = useState(
     () => window.matchMedia("print").matches,
@@ -123,7 +129,7 @@ export function App() {
     session = useRef(0);
   const pending = useRef<(() => void) | null>(null);
   const scale = free
-    ? zoom
+    ? freeZoom
     : Math.max(
         0.24,
         Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
@@ -229,6 +235,8 @@ export function App() {
   function reset(next: Worksheet, location: string | null = null) {
     session.current++;
     setFree(true);
+    setFreeZoom(1);
+    setHand(false);
     dispatch({ type: "reset", doc: next });
     saved.current = next;
     path.current = location;
@@ -498,7 +506,20 @@ export function App() {
         print();
         return;
       }
-      if (writing) return;
+      if (writing || e.defaultPrevented || e.isComposing) return;
+      if (free && control && !e.altKey && ["+", "=", "-", "0"].includes(k)) {
+        e.preventDefault();
+        canvas.current?.zoom(k === "0" ? "actual" : k === "-" ? "out" : "in");
+        return;
+      }
+      const altDigit =
+        e.altKey && !control ? e.code.replace(/^(Digit|Numpad)/, "") : "";
+      if (free && (altDigit === "1" || altDigit === "2")) {
+        e.preventDefault();
+        if (altDigit === "1") canvas.current?.fit();
+        else canvas.current?.returnToSelection();
+        return;
+      }
       if (control && (k === "z" || k === "y")) {
         e.preventDefault();
         dispatch({ type: k === "y" || e.shiftKey ? "redo" : "undo" });
@@ -788,7 +809,23 @@ export function App() {
                 </span>
               )}
             </div>
-            <div>
+            <div
+              className="view-tools"
+              role="group"
+              aria-label="Navegação e exibição"
+            >
+              {free && (
+                <button
+                  className={hand ? "active" : ""}
+                  title="Ferramenta de mão · arrastar para navegar"
+                  aria-label="Ferramenta de mão"
+                  aria-pressed={hand}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setHand((value) => !value)}
+                >
+                  <Hand size={15} aria-hidden="true" />
+                </button>
+              )}
               {free && (
                 <button
                   className={outlines ? "active" : ""}
@@ -814,29 +851,86 @@ export function App() {
               <i className="rule" />
               <button
                 aria-label="Diminuir zoom"
-                disabled={zoom <= 0.6}
+                title="Diminuir zoom"
+                disabled={free ? freeZoom <= MIN_ZOOM : zoom <= 0.6}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() =>
-                  setZoom((z) => Math.max(0.6, Math.round((z - 0.1) * 10) / 10))
+                  free
+                    ? canvas.current?.zoom("out")
+                    : setZoom((z) =>
+                        Math.max(0.6, Math.round((z - 0.1) * 10) / 10),
+                      )
                 }
               >
                 <Minus size={14} />
               </button>
-              <button
-                className="zoom"
-                title={free ? "Zoom de 100%" : "Ajustar à largura"}
-                onClick={() => setZoom(1)}
-              >
-                {Math.round(scale * 100)}%
-              </button>
+              {free ? (
+                <span
+                  className="zoom-level"
+                  role="meter"
+                  aria-label="Zoom atual"
+                  aria-valuenow={freeZoom * 100}
+                  aria-valuemin={0}
+                  aria-valuemax={MAX_ZOOM * 100}
+                  aria-valuetext={zoomPercent(freeZoom)}
+                >
+                  {zoomPercent(freeZoom)}
+                </span>
+              ) : (
+                <button
+                  className="zoom"
+                  title="Ajustar à largura"
+                  onClick={() => setZoom(1)}
+                >
+                  {Math.round(scale * 100)}%
+                </button>
+              )}
               <button
                 aria-label="Aumentar zoom"
-                disabled={zoom >= 1.8}
+                title="Aumentar zoom"
+                disabled={free ? freeZoom >= MAX_ZOOM : zoom >= 1.8}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() =>
-                  setZoom((z) => Math.min(1.8, Math.round((z + 0.1) * 10) / 10))
+                  free
+                    ? canvas.current?.zoom("in")
+                    : setZoom((z) =>
+                        Math.min(1.8, Math.round((z + 0.1) * 10) / 10),
+                      )
                 }
               >
                 <Plus size={14} />
               </button>
+              {free && (
+                <>
+                  <i className="rule" />
+                  <button
+                    className="actual-size"
+                    aria-label="Restaurar zoom de 100%"
+                    title="Tamanho real · 100% (Ctrl+0)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => canvas.current?.zoom("actual")}
+                  >
+                    1:1
+                  </button>
+                  <button
+                    aria-label="Enquadrar conteúdo"
+                    title="Enquadrar conteúdo (Alt+1)"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => canvas.current?.fit()}
+                  >
+                    <Shrink size={15} aria-hidden="true" />
+                  </button>
+                  <button
+                    aria-label="Voltar à seleção"
+                    title="Voltar à seleção (Alt+2)"
+                    disabled={!selected}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => canvas.current?.returnToSelection()}
+                  >
+                    <LocateFixed size={15} aria-hidden="true" />
+                  </button>
+                </>
+              )}
             </div>
           </div>
           {free ? (
@@ -845,6 +939,8 @@ export function App() {
               ref={canvas}
               blocks={blocks}
               outlines={outlines}
+              hand={hand}
+              onScaleChange={setFreeZoom}
               {...regionActions}
             />
           ) : (
@@ -1030,6 +1126,12 @@ export function App() {
                     ["Ctrl + P", "Imprimir ou salvar PDF"],
                     ["Ctrl + Z", "Desfazer"],
                     ["Ctrl + Shift + Z", "Refazer"],
+                    ["Ctrl / ⌘ + roda", "Zoom no ponto do ponteiro"],
+                    ["Ctrl / ⌘ + mais ou menos", "Zoom no foco do teclado"],
+                    ["Ctrl / ⌘ + 0", "Restaurar zoom de 100%"],
+                    ["Alt + 1", "Enquadrar todo o conteúdo"],
+                    ["Alt + 2", "Voltar à região selecionada"],
+                    ["Setas", "Rolar a área de cálculo em foco"],
                     ["Delete", "Excluir a região selecionada"],
                   ].map(([k, v]) => (
                     <div key={k}>

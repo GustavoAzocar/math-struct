@@ -350,6 +350,8 @@ button.primary:hover:not(:disabled) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   color: #677184;
   border-bottom: 1px solid #dce0e6;
   background: #f7f8fa;
@@ -379,6 +381,14 @@ button.primary:hover:not(:disabled) {
   min-width: 38px;
   font-variant-numeric: tabular-nums;
 }
+.zoom-level {
+  width: 7.5ch;
+  white-space: nowrap;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.desk-bar .actual-size { font-variant-numeric: tabular-nums; }
+.view-tools { margin-left: auto; }
 .stage {
   flex: 1;
   min-height: 0;
@@ -392,6 +402,18 @@ button.primary:hover:not(:disabled) {
   background: white;
   overflow-anchor: none;
 }
+.free-stage:focus-visible { outline-offset: -2px; }
+.free-stage.hand-tool { cursor: grab; touch-action: none; user-select: none; }
+.free-stage.panning { cursor: grabbing; user-select: none; }
+.free-stage:is(.hand-tool, .panning) .block { pointer-events: none; }
+.free-stage .block.overview-region {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: #8a81b8;
+  border-radius: 2px;
+}
+.free-stage .block.overview-region.selected { background: var(--purple); }
 .free-frame {
   position: relative;
   overflow: clip;
@@ -399,8 +421,9 @@ button.primary:hover:not(:disabled) {
 }
 .free-surface {
   position: absolute;
-  transform-origin: top left;
+  inset: 0;
 }
+.free-stage .block { transform-origin: top left; }
 .free-body {
   position: absolute;
   inset: 0;
