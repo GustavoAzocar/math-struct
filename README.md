@@ -6,6 +6,8 @@ Editor de memórias de cálculo em folha livre do [OpenStruct](https://openstruc
 
 ## Experimentar
 
+[Abra o MathStruct no navegador](https://mathstruct-openstruct.vercel.app/) ou execute a versão local com as instruções a seguir.
+
 Use Node.js 22.12 ou superior e npm. A instalação das dependências requer internet. Os cálculos, o editor, as fontes, os exemplos e os arquivos funcionam localmente depois da instalação.
 
 ```sh
@@ -83,7 +85,7 @@ Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, 
 
 Com os [pré-requisitos do Tauri 2](https://v2.tauri.app/start/prerequisites/) instalados, use `npm run desktop:dev`. Para empacotar, execute `npm run desktop:build -- --bundles nsis` no Windows ou `npm run desktop:build -- --bundles appimage` no Linux. Os pacotes ficam em `src-tauri/target/release/bundle`.
 
-O identificador desktop é `br.com.openstruct.mathstruct`. A configuração do Windows usa NSIS por usuário. O Linux usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. A publicação no catálogo assinado do Launcher é uma etapa futura. O ícone com o símbolo de somatório é provisório.
+O identificador desktop é `br.com.openstruct.mathstruct`. A configuração do Windows usa NSIS por usuário. O Linux usa AppImage. A esteira gera artefatos de teste de ambos os sistemas e o pacote web. As [notas de versão](.github/release-notes) acompanham os pacotes assinados publicados no hub do OpenStruct. A identidade do MathStruct reúne o retrato de Pitágoras e o símbolo de somatório sobre fundo carmim.
 
 ## Código e validação
 

@@ -2,6 +2,19 @@
 
 Na folha, dê dois cliques em uma equação. **Notação matemática** permite editar o numerador, o denominador, o radicando e o expoente nas suas posições. **Entrada linear** permite digitar a fórmula em uma linha. Os dois modos usam a mesma gramática.
 
+## Escrever uma sequência pelo teclado
+
+Na área livre ou na vista em páginas, **Alt+Enter** insere uma equação. Digite `b := 200 mm` e pressione **Shift+Enter** para confirmar e abrir outra equação na mesma coluna. Continue com `h := 300 mm`, `A := b*h` e `A =`. Na última região, **Enter** confirma e devolve o foco à folha. Com a região em foco, **Alt+U** abre a unidade de saída. Use `mm^2` para ver 60.000 mm² ou `cm^2` para ver 600 cm².
+
+| Teclas | Ação |
+|---|---|
+| Enter sobre uma região / Esc durante a edição | Retomar a edição / cancelar as alterações e voltar à região. |
+| Alt+M | Alternar entre a entrada linear e a notação matemática. A próxima equação aberta com Shift+Enter usa o mesmo modo. |
+| Setas / Tab / Shift+Tab | Na notação matemática, percorrer as partes da expressão e avançar ou voltar entre campos disponíveis. |
+| Alt+↑ / Alt+↓ | Ampliar a seleção matemática ou voltar ao passo anterior. Em `(a+b)/(c+d)`, com o cursor após `d`, três ampliações selecionam `d`, `c+d` e a fração inteira. |
+| Ctrl/⌘+C / Alt+P | Copiar a parte selecionada / envolvê-la em parênteses. |
+| Digitar sobre a seleção / Ctrl/⌘+Z | Substituir a parte selecionada / desfazer a edição na fórmula. |
+
 ## Definir, avaliar e comparar
 
 | Escrita | Efeito na folha |

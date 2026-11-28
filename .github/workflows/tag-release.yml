@@ -1,0 +1,27 @@
+name: Marcar versão com notas
+on:
+  push:
+    branches: [master]
+    paths: ['.github/release-notes/v*.md']
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+      - name: Criar a tag das notas adicionadas à master
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$(node -p 'require("./package.json").version')"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          notes=".github/release-notes/$tag.md"
+          if ! git diff --diff-filter=A --name-only HEAD^1 HEAD -- "$notes" | grep -Fxq "$notes"; then
+            exit 0
+          fi
+          test -s "$notes"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"

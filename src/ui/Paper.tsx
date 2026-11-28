@@ -584,7 +584,11 @@ export function RegionLayer({
               );
             }}
             onKeyDown={(e) => {
-              if (e.target === e.currentTarget && e.key === "Enter") {
+              if (
+                e.target === e.currentTarget &&
+                e.key === "Enter" &&
+                !e.altKey
+              ) {
                 e.preventDefault();
                 onEdit?.(
                   b.id,

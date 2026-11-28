@@ -23,12 +23,14 @@ export const kindName = {
   summary: "Resultado vinculado",
 };
 function Field({
+  id,
   label,
   value,
   onChange,
   mono = false,
   max = 1200,
 }: {
+  id?: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -39,6 +41,7 @@ function Field({
     <label className="field">
       {label}
       <input
+        id={id}
         className={mono ? "mono" : ""}
         value={value}
         maxLength={max}
@@ -206,6 +209,7 @@ export function Inspector({
               </button>
               <div className="two-fields">
                 <Field
+                  id="equation-output-unit"
                   label="Unidade de saída"
                   value={b.unit}
                   mono
