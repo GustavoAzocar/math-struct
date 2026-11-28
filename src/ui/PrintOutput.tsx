@@ -1,0 +1,256 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Worksheet } from "../core/model";
+import type { Result } from "../core/engine";
+import { paperGeometry } from "../core/paper";
+import {
+  planPrint,
+  printNumbers,
+  type PrintBox,
+  type PrintRect,
+} from "../core/printPlan";
+import { PrintMath } from "./MathView";
+import { Paper, RegionLayer } from "./Paper";
+import { measureRegions } from "./layout";
+
+export function PrintOutput({
+  doc,
+  results,
+  printing,
+  open,
+  onClose,
+}: {
+  doc: Worksheet;
+  results: Map<string, Result>;
+  printing: boolean;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const g = useMemo(() => paperGeometry(doc.print), [doc.print]);
+  const [custom, setCustom] = useState(false),
+    [fit, setFit] = useState(false),
+    [range, setRange] = useState(""),
+    [current, setCurrent] = useState(1);
+  const [area, setArea] = useState<PrintRect>({
+    x: 0,
+    y: 0,
+    width: g.bodyWidth,
+    height: g.bodyHeight,
+  });
+  const dialog = useRef<HTMLDialogElement>(null);
+  const measure = useRef<HTMLDivElement>(null);
+  const [cache, setCache] = useState<{
+    doc: Worksheet;
+    boxes: PrintBox[];
+  } | null>(null);
+  const measured = cache?.doc === doc ? cache.boxes : null;
+  useLayoutEffect(() => {
+    if (measure.current && !measured) {
+      setCache({ doc, boxes: measureRegions(measure.current, doc) });
+    }
+  }, [doc, measured, open, printing]);
+  useEffect(() => {
+    if (open && measured && !dialog.current?.open) dialog.current?.showModal();
+  }, [open, measured]);
+  const plan = useMemo(() => {
+    if ((!open && !printing) || !measured) return null;
+    return planPrint(measured, doc.print.breaks, g, custom ? area : null, fit);
+  }, [open, printing, measured, doc, g, custom, area, fit]);
+  if (!plan)
+    return open || printing ? (
+      <PrintMath.Provider value={true}>
+        <div ref={measure} className="print-measure" aria-hidden="true" inert>
+          <RegionLayer
+            className="measurement-regions"
+            origin={{ x: 0, y: 0 }}
+            blocks={doc.blocks}
+            results={results}
+          />
+        </div>
+      </PrintMath.Provider>
+    ) : null;
+  const { tiles, scale, error } = plan,
+    total = tiles.length,
+    active = Math.min(current, total);
+  const chosen = printNumbers(range, total);
+  function sheet(n: number) {
+    const tile = tiles[n - 1],
+      ids = new Set(tile.ids);
+    return (
+      <Paper
+        key={n}
+        doc={doc}
+        index={n - 1}
+        results={results}
+        projection={{ tile, scale, total }}
+        page={{
+          id: String(n),
+          name: tile.name,
+          startY: tile.y,
+          endY: tile.y + tile.height,
+          geometry: g,
+          contentHeight: g.bodyHeight,
+          blocks: doc.blocks.filter((b) => ids.has(b.id)),
+        }}
+      />
+    );
+  }
+  const zoom = Math.min(330 / g.width, 350 / g.height);
+  return (
+    <PrintMath.Provider value={true}>
+      {open && (
+        <dialog
+          ref={dialog}
+          className="export-dialog"
+          aria-label="Prévia de impressão"
+          onCancel={onClose}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <header>
+            <h2>Prévia de impressão</h2>
+            <button onClick={onClose} aria-label="Fechar prévia">
+              ×
+            </button>
+          </header>
+          <div className="export-options">
+            <label>
+              Conteúdo
+              <select
+                value={custom ? "area" : "all"}
+                onChange={(e) => {
+                  setCustom(e.target.value === "area");
+                  setRange("");
+                  setCurrent(1);
+                }}
+              >
+                <option value="all">Todo o conteúdo</option>
+                <option value="area">Área delimitada</option>
+              </select>
+            </label>
+            <label>
+              Escala
+              <select
+                value={fit ? "fit" : "actual"}
+                onChange={(e) => {
+                  setFit(e.target.value === "fit");
+                  setRange("");
+                  setCurrent(1);
+                }}
+              >
+                <option value="actual">Manter 100%</option>
+                <option value="fit">Ajustar à largura</option>
+              </select>
+            </label>
+            {custom &&
+              (
+                Object.entries({
+                  x: "X",
+                  y: "Y",
+                  width: "Largura",
+                  height: "Altura",
+                }) as [keyof PrintRect, string][]
+              ).map(([key, label]) => (
+                <label key={key}>
+                  {label} (px)
+                  <input
+                    type="number"
+                    min={key === "x" || key === "y" ? 0 : 1}
+                    value={Number.isNaN(area[key]) ? "" : area[key]}
+                    onChange={(e) => {
+                      setArea({ ...area, [key]: e.target.valueAsNumber });
+                      setCurrent(1);
+                      setRange("");
+                    }}
+                  />
+                </label>
+              ))}
+            <label>
+              Páginas para emitir
+              <input
+                value={range}
+                placeholder="Todas (ex.: 2-3, 5)"
+                onChange={(e) => setRange(e.target.value)}
+              />
+            </label>
+          </div>
+          {error ? (
+            <p role="status">{error}</p>
+          ) : (
+            <>
+              <p>
+                {doc.print.paper} · {Number((scale * 100).toPrecision(3))}% ·{" "}
+                {total} {total === 1 ? "página" : "páginas"}. Ordem da esquerda
+                para a direita, depois de cima para baixo.
+              </p>
+              <p>
+                Regiões fora da área: {plan.excluded} · Regiões cortadas pelos
+                limites: {plan.divided}
+              </p>
+              <div
+                className="export-pages"
+                aria-label="Páginas da prévia"
+                style={{
+                  gridTemplateColumns: `repeat(${tiles[total - 1].column}, max-content)`,
+                }}
+              >
+                {tiles.map((t, i) => (
+                  <button
+                    key={i}
+                    aria-pressed={active === i + 1}
+                    onClick={() => setCurrent(i + 1)}
+                  >
+                    {i + 1} · L{t.row} C{t.column}
+                  </button>
+                ))}
+              </div>
+              <p>
+                Página {active} · X {Math.round(tiles[active - 1].x)} a{" "}
+                {Math.round(tiles[active - 1].x + tiles[active - 1].width)} px ·
+                Y {Math.round(tiles[active - 1].y)} a{" "}
+                {Math.round(tiles[active - 1].y + tiles[active - 1].height)} px
+              </p>
+              <div
+                className="export-preview"
+                style={{ width: g.width * zoom, height: g.height * zoom }}
+              >
+                <div
+                  style={{
+                    transform: `scale(${zoom})`,
+                    transformOrigin: "top left",
+                  }}
+                >
+                  {sheet(active)}
+                </div>
+              </div>
+            </>
+          )}
+          <footer>
+            <span role="status">
+              {!error &&
+                (chosen.length
+                  ? chosen.length +
+                    (chosen.length === 1
+                      ? " página para emitir"
+                      : " páginas para emitir")
+                  : "Informe páginas entre 1 e " + total + ".")}
+            </span>
+            <button
+              disabled={!!error || !chosen.length}
+              onClick={() => window.print()}
+            >
+              Imprimir ou salvar PDF
+            </button>
+          </footer>
+        </dialog>
+      )}
+      {printing && (
+        <div className="print-pages" aria-hidden="true">
+          <style>{`@page {size:${g.width}px ${g.height}px;margin:0;}`}</style>
+          {error ||
+            (!chosen.length
+              ? "Nenhuma página selecionada."
+              : chosen.map(sheet))}
+        </div>
+      )}
+    </PrintMath.Provider>
+  );
+}

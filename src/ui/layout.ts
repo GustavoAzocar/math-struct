@@ -5,6 +5,24 @@ export interface RegionBox extends Point {
   width: number;
   height: number;
 }
+export function measureRegions(root: HTMLElement, doc: Worksheet): RegionBox[] {
+  const elements = new Map(
+    Array.from(root.querySelectorAll<HTMLElement>("[data-region]")).map(
+      (el) => [el.dataset.region!, el],
+    ),
+  );
+  return doc.blocks.map((b) => {
+    const el = elements.get(b.id)!;
+    const rect = el.getBoundingClientRect();
+    return {
+      id: b.id,
+      x: b.x,
+      y: b.y,
+      width: Math.max(rect.width, el.scrollWidth),
+      height: Math.max(rect.height, el.scrollHeight),
+    };
+  });
+}
 export interface Position extends Point {
   id: string;
 }
