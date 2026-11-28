@@ -1224,3 +1224,13 @@ kbd {
   font-size: 10px;
   padding: 6px;
 }
+
+/* Selection is transient UI state; it is never serialized or printed. */
+.selection-marquee {
+  position: absolute;
+  pointer-events: none;
+  z-index: 20;
+  border: 1px solid var(--purple);
+  background: color-mix(in srgb, var(--purple) 12%, transparent);
+}
+@media print { .selection-marquee { display: none; } }
