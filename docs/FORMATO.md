@@ -1,6 +1,6 @@
 # Formato do documento .mathstruct
 
-O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha em A4 ficam em `print`. Os resultados e os gráficos são recalculados ao abrir.
+O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha no papel escolhido ficam em `print`. Os resultados e os gráficos são recalculados ao abrir.
 
 ## Campos da versão 2
 
@@ -12,7 +12,8 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 | `blocks` | Lista única de regiões do documento |
 | `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
 | `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
-| `print.paper`, `print.orientation` | A impressão desta versão usa `A4` e `portrait` |
+| `print.paper`, `print.orientation` | `A4`, `A3` ou `Letter` (Carta); `portrait` ou `landscape` |
+| `print.margins` | Opcional: `top`, `right`, `bottom`, `left`, em pixels lógicos; padrão de 56 px em cada lado |
 | `print.breaks` | Inícios de página em ordem crescente, incluindo as páginas vazias |
 | `break.id`, `break.name`, `break.startY` | ID estável da página, título e coordenada vertical da quebra no documento |
 
@@ -24,7 +25,15 @@ Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes 
 
 O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
 
-A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. A vista **Páginas** e o PDF mostram o papel A4 de cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
+A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. **Limites** sobrepõe a área útil, as margens e as quebras a esse espaço. A vista **Páginas** e o PDF usam a mesma geometria do papel configurado para cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
+
+## Geometria e quebras de impressão
+
+A descrição compartilhada fica em `src/core/paper.ts` e acompanha cada página de `projectPages`. Os tamanhos em px lógicos são A4: 794 × 1123; A3: 1123 × 1587; Carta: 816 × 1056. Paisagem troca largura e altura. A conversão das margens usa 96 px/pol (96/25,4 px/mm); os valores gravados conservam a precisão em px. Na ausência de `margins`, o leitor mantém o campo ausente e aplica o padrão, sem reescrever os arquivos antigos.
+
+O conteúdo começa em `(left, top + 79)` no papel. Sua largura é `largura − left − right` e sua altura é `altura − top − 79 − bottom − 30`. Os 79/30 px reservam o cabeçalho/rodapé existentes. Margens devem ser finitas e não negativas, deixando ao menos 90 px em cada dimensão do conteúdo. O tamanho físico e a orientação também alimentam `@page` na impressão.
+
+Inserir, mover e remover quebras altera somente `print.breaks`, mantendo a lista de regiões intacta, inclusive IDs e vínculos. A origem permanece zero; as demais coordenadas são positivas, distintas e ordenadas. Uma quebra movida pode cruzar outras quebras: seu ID e título a acompanham. Cada gesto gera uma edição do histórico; Esc durante o arraste cancela sem editar. A faixa atribuída a uma página termina na próxima quebra; a projeção da área útil respeita o menor valor entre essa faixa e a altura disponível no papel. A paginação automática e a área de impressão delimitada são trabalho da MS-37.
 
 ## Migração de uma memória da v0.1
 

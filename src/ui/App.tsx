@@ -51,16 +51,17 @@ import {
 import { isTauri, openNative, saveDocument } from "../core/files";
 import {
   arrangePages,
+  insertPrintBreak,
+  movePrintBreak,
+  removePrintBreak,
   blank,
-  BODY_HEIGHT,
+  blockHeight,
   clamp,
   createBlock,
   MAX_BLOCKS,
   MAX_PAGES,
   ordered,
   pageIndexAt,
-  PAGE_HEIGHT,
-  PAGE_WIDTH,
   placeBlock,
   projectPages,
   uid,
@@ -81,6 +82,12 @@ import type {
 } from "./InlineEditor";
 import { Paper, RegionLayer, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
+import { PrintSettings } from "./PrintSettings";
+import {
+  paperGeometry,
+  type PrintSettings as PaperSettings,
+} from "../core/paper";
+import type { Camera } from "./viewport";
 import { LayoutTools } from "./LayoutTools";
 import {
   alignRegions,
@@ -133,7 +140,11 @@ export function App() {
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selectionIds, setSelectionIds] = useState<string[]>([]),
     [insp, setInsp] = useState(false);
-  const [free, setFree] = useState(true);
+  const [viewMode, setViewMode] = useState<"free" | "limits" | "pages">("free");
+  const free = viewMode !== "pages";
+  const freeCamera = useRef<Camera | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [breakLine, setBreakLine] = useState(400);
   const [hand, setHand] = useState(false);
   const [freeZoom, setFreeZoom] = useState(1);
   const [outlines, setOutlines] = useState(false);
@@ -180,6 +191,7 @@ export function App() {
     setSpacePreview(null);
   }, [doc]);
   const pages = useMemo(() => projectPages(doc), [doc]);
+  const geometry = pages[0].geometry;
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
   const blocks = doc.blocks;
@@ -226,7 +238,7 @@ export function App() {
     ? freeZoom
     : Math.max(
         0.24,
-        Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
+        Math.min(1, (available - (available < 580 ? 22 : 62)) / geometry.width),
       ) * zoom;
   const editorRef = useRef<EditorHandle>(null);
   const inspectorTimer = useRef<number | undefined>(undefined);
@@ -332,13 +344,67 @@ export function App() {
       if (session.current === documentSession) canvas.current?.reveal(point);
     });
   }
-  function changeView(nextFree: boolean) {
-    if (nextFree === free) return;
-    setFree(nextFree);
+  function changeView(next: typeof viewMode) {
+    if (next === viewMode || !commitEditor()) return;
+    if (free) freeCamera.current = canvas.current?.camera() ?? null;
+    setViewMode(next);
     setMark(null);
-    if (selected) {
+    if (selected)
       setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, selected.y)].id);
-      if (nextFree) revealRegion(selected);
+    const documentSession = session.current;
+    requestAnimationFrame(() => {
+      if (documentSession !== session.current) return;
+      if (next !== "pages") {
+        if (freeCamera.current) canvas.current?.restore(freeCamera.current);
+        if (selected) revealRegion(selected);
+      }
+      if (selected)
+        requestAnimationFrame(() => {
+          if (documentSession !== session.current) return;
+          const activePage = pages[pageIndexAt(doc.print.breaks, selected.y)];
+          const element = document.querySelector<HTMLElement>(
+            '.editor-paper [data-region="' + CSS.escape(selected.id) + '"]',
+          );
+          element?.focus({ preventScroll: true });
+          if (
+            next === "pages" &&
+            selected.x + selected.w <= geometry.bodyWidth &&
+            selected.y - activePage.startY < activePage.contentHeight
+          )
+            element?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        });
+    });
+  }
+  function configurePaper(patch: Partial<PaperSettings>, group?: string) {
+    try {
+      paperGeometry({ ...currentDoc.current.print, ...patch });
+      edit((d) => ({ ...d, print: { ...d.print, ...patch } }), group);
+    } catch (e) {
+      setNotice(problem(e));
+    }
+  }
+  function changeBreak(
+    action: "insert" | "move" | "remove",
+    id: string,
+    y: number,
+  ) {
+    try {
+      const next =
+        action === "insert"
+          ? insertPrintBreak(currentDoc.current, y)
+          : action === "move"
+            ? movePrintBreak(currentDoc.current, id, y)
+            : removePrintBreak(currentDoc.current, id);
+      edit(() => next);
+      if (selected)
+        setPageId(
+          next.print.breaks[pageIndexAt(next.print.breaks, selected.y)].id,
+        );
+      return action === "insert"
+        ? next.print.breaks.find((p) => p.startY === y)?.id
+        : id;
+    } catch (e) {
+      setNotice(problem(e));
     }
   }
   function jump(id: string) {
@@ -361,7 +427,9 @@ export function App() {
   function reset(next: Worksheet, location: string | null = null) {
     cancelPendingInspector();
     session.current++;
-    setFree(true);
+    setViewMode("free");
+    freeCamera.current = null;
+    setPrintOpen(false);
     setFreeZoom(1);
     setHand(false);
     setGuides([]);
@@ -471,7 +539,9 @@ export function App() {
       : placeBlock(
           viewBlocks,
           b,
-          free ? undefined : Math.min(page.endY, page.startY + BODY_HEIGHT),
+          free
+            ? undefined
+            : Math.min(page.endY, page.startY + geometry.bodyHeight),
         );
     if (placed) {
       edit((d) => ({ ...d, blocks: [...d.blocks, placed] }));
@@ -1272,16 +1342,23 @@ export function App() {
               aria-label="Vista do documento"
             >
               <button
-                aria-pressed={free}
-                className={free ? "active" : ""}
-                onClick={() => changeView(true)}
+                aria-pressed={viewMode === "free"}
+                className={viewMode === "free" ? "active" : ""}
+                onClick={() => changeView("free")}
               >
                 Área livre
               </button>
               <button
-                aria-pressed={!free}
-                className={!free ? "active" : ""}
-                onClick={() => changeView(false)}
+                aria-pressed={viewMode === "limits"}
+                className={viewMode === "limits" ? "active" : ""}
+                onClick={() => changeView("limits")}
+              >
+                Limites
+              </button>
+              <button
+                aria-pressed={viewMode === "pages"}
+                className={viewMode === "pages" ? "active" : ""}
+                onClick={() => changeView("pages")}
               >
                 Páginas
               </button>
@@ -1291,6 +1368,14 @@ export function App() {
                 </span>
               )}
             </div>
+            <button
+              aria-label="Configurar impressão"
+              aria-expanded={printOpen}
+              className={printOpen ? "active" : ""}
+              onClick={() => setPrintOpen((v) => !v)}
+            >
+              Papel e quebras
+            </button>
             <button
               aria-label="Organizar regiões"
               aria-expanded={layoutOpen}
@@ -1429,6 +1514,27 @@ export function App() {
               )}
             </div>
           </div>
+          {printOpen && (
+            <PrintSettings
+              settings={doc.print}
+              breaks={doc.print.breaks}
+              line={breakLine}
+              onLine={setBreakLine}
+              onSettings={configurePaper}
+              onBreak={changeBreak}
+              onClose={() => setPrintOpen(false)}
+            />
+          )}
+          {!free &&
+            selected &&
+            (selected.x + selected.w > geometry.bodyWidth ||
+              selected.y + blockHeight(selected) >
+                page.startY + page.contentHeight) && (
+              <p className="print-overflow" aria-live="polite">
+                A região ativa ultrapassa a área útil deste papel. Consulte os
+                Limites ou ajuste o formato e as margens.
+              </p>
+            )}
           {layoutOpen && (
             <LayoutTools
               count={liveSelection.length}
@@ -1512,6 +1618,8 @@ export function App() {
               ref={canvas}
               blocks={blocks}
               outlines={outlines}
+              printPages={viewMode === "limits" ? pages : undefined}
+              onBreakMove={(id, y) => changeBreak("move", id, y)}
               hand={hand}
               onScaleChange={setFreeZoom}
               {...regionActions}
@@ -1521,8 +1629,8 @@ export function App() {
               <div
                 className="paper-frame editor-paper"
                 style={{
-                  width: PAGE_WIDTH * scale,
-                  height: PAGE_HEIGHT * scale,
+                  width: geometry.width * scale,
+                  height: geometry.height * scale,
                 }}
               >
                 <Paper
@@ -1694,8 +1802,10 @@ export function App() {
                 <p>
                   Clique no espaço livre e digite uma equação ou escolha uma
                   ferramenta para inserir no ponto marcado. Use a alça esquerda
-                  para mover a região e a direita para ajustar a largura. A
-                  vista Páginas mostra as folhas A4 da impressão.
+                  para mover a região e a direita para ajustar a largura. As
+                  vistas Limites e Páginas mostram a projeção de impressão;
+                  configure papel, orientação, margens e quebras em Papel e
+                  quebras.
                 </p>
                 <dl className="shortcuts">
                   {[
@@ -1776,6 +1886,7 @@ export function App() {
       {printing && (
         <PrintMath.Provider value={true}>
           <div className="print-pages" aria-hidden="true">
+            <style>{`@page { size: ${geometry.width}px ${geometry.height}px; margin: 0; }`}</style>
             {pages.map((p, i) => (
               <Paper
                 key={p.id}

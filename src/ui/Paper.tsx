@@ -15,8 +15,6 @@ import {
 } from "lucide-react";
 import {
   blockHeight,
-  BODY_WIDTH,
-  BODY_HEIGHT,
   LINE_BREAK,
   noteText,
   clamp,
@@ -757,11 +755,25 @@ export function RegionLayer({
 }
 
 export function Paper({ doc, page, index, ...actions }: Props) {
+  const g = page.geometry;
+  const height = page.contentHeight;
   return (
     <article
       className={"sheet" + (actions.grid ? " grid" : "")}
       aria-label={"Folha " + (index + 1)}
-      style={{ "--sheet-scale": actions.scale ?? 1 } as CSSProperties}
+      style={
+        {
+          "--sheet-scale": actions.scale ?? 1,
+          width: g.width,
+          height: g.height,
+          "--paper-left": g.margins.left + "px",
+          "--paper-right": g.margins.right + "px",
+          "--paper-head": Math.max(0, g.margins.top - 18) + "px",
+          "--paper-body-top": g.bodyTop + "px",
+          "--paper-body-height": height + "px",
+          "--paper-footer": Math.max(0, g.margins.bottom - 24) + "px",
+        } as CSSProperties
+      }
     >
       <div className="sheet-head">
         <div className="folio-head">
@@ -779,8 +791,8 @@ export function Paper({ doc, page, index, ...actions }: Props) {
         layoutViewport={{
           left: 0,
           top: page.startY,
-          right: BODY_WIDTH,
-          bottom: page.startY + BODY_HEIGHT,
+          right: g.bodyWidth,
+          bottom: page.startY + height,
         }}
         blocks={page.blocks}
       />
