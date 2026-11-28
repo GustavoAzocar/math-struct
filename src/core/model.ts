@@ -5,6 +5,7 @@ export const BODY_HEIGHT = 902;
 export const FORMAT_VERSION = 2;
 export const MAX_PAGES = 60;
 export const MAX_BLOCKS = 650;
+export const LINE_BREAK = "\u2028";
 export type BlockKind = "equation" | "text" | "plot" | "image" | "summary";
 export interface Point {
   x: number;
@@ -142,26 +143,25 @@ export function arrangePages(doc: Worksheet, pages: Sheet[]): Worksheet {
 }
 export const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
+// Textareas expose LF on every platform, including for old files written with CRLF.
+export function noteText(text: string) {
+  return text.replace(/\r\n?/g, "\n");
+}
 export function blockHeight(b: Block) {
   if (b.kind === "plot") return 212;
   if (b.kind === "image") return b.height + (b.label ? 23 : 0);
-  if (b.kind === "text")
-    return (
-      (b.style === "heading" ? 26 : 22) *
-      b.text
-        .split("\n")
-        .reduce(
-          (n, l) =>
-            n +
-            Math.max(
-              1,
-              Math.ceil(
-                l.length / Math.max(7, b.w / (b.style === "heading" ? 10 : 7)),
-              ),
-            ),
-          0,
-        )
-    );
+  if (b.kind === "text") {
+    const text = noteText(b.text);
+    const heading = b.style === "heading";
+    const perLine = Math.max(7, b.w / (heading ? 10 : 7));
+    const lines = text
+      .split(/[\n\u2028]/)
+      .reduce(
+        (count, line) => count + Math.max(1, Math.ceil(line.length / perLine)),
+        0,
+      );
+    return lines * (heading ? 26 : 22) + 4 * (text.split("\n").length - 1);
+  }
   if (b.kind === "summary") return 70;
   return b.substitution ? 91 : 69;
 }

@@ -6,7 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Check, X } from "lucide-react";
+import type { MathfieldElement } from "mathlive";
+import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { expressionLatex, statement, tree } from "../core/engine";
 import { fromLatex } from "../core/latex";
 
@@ -46,36 +47,25 @@ export function MathView({ latex }: { latex: string }) {
     latex,
   );
 }
-interface Field extends HTMLElement {
-  value: string;
-  getValue(): string;
-  insert(s: string): void;
-  mathVirtualKeyboardPolicy: string;
-  smartMode: boolean;
-  onExport: (field: unknown, latex: string) => string;
-}
 export function VisualEditor({
   source,
-  onApply,
-  onClose,
-}: {
-  source: string;
-  onApply: (s: string) => void;
-  onClose: () => void;
-}) {
+  onDraft,
+  ...actions
+}: ActiveEditor & { source: string }) {
   const host = useRef<HTMLDivElement>(null),
-    field = useRef<Field | null>(null);
+    field = useRef<MathfieldElement | null>(null);
   const [error, setError] = useState(""),
-    [ready, setReady] = useState(false),
-    [linear, setLinear] = useState(source),
+    [ready, setReady] = useState(false);
+  const [linear, setLinear] = useState(source),
     [mode, setMode] = useState<"visual" | "linear">("visual");
-  const draft = useRef(source);
+  const draft = useRef(source),
+    initialLatex = useRef("");
   useEffect(() => {
     if (mode !== "visual") return;
     let active = true;
     void customElements.whenDefined("math-field").then(() => {
       if (!active || !host.current) return;
-      const input = document.createElement("math-field") as Field;
+      const input = document.createElement("math-field") as MathfieldElement;
       input.setAttribute("aria-label", "Equação visual");
       input.mathVirtualKeyboardPolicy = "manual";
       input.smartMode = false;
@@ -93,6 +83,7 @@ export function VisualEditor({
       }
       host.current.replaceChildren(input);
       field.current = input;
+      initialLatex.current = input.getValue();
       setReady(true);
       input.focus();
     });
@@ -102,25 +93,22 @@ export function VisualEditor({
     };
   }, [mode]);
   function value() {
-    return mode === "linear"
-      ? linear
-      : fromLatex(field.current?.getValue() ?? "");
+    if (mode === "linear") return linear;
+    const latex = field.current?.getValue() ?? "";
+    return latex === initialLatex.current ? draft.current : fromLatex(latex);
   }
-  function apply() {
-    try {
-      const s = value();
-      const st = statement(s);
-      tree(st.body);
-      onApply(s);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  function read() {
+    const s = value();
+    if (s.length > 1200) throw new Error("A equação excede 1200 caracteres.");
+    if (s !== source && s.trim()) tree(statement(s).body);
+    return { source: s };
   }
   function toggle(next: "linear" | "visual") {
     if (mode === next) return;
     try {
       draft.current = value();
       setLinear(draft.current);
+      setReady(false);
       setMode(next);
       setError("");
     } catch (e) {
@@ -128,42 +116,46 @@ export function VisualEditor({
     }
   }
   return (
-    <div
-      className="scrim"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label="Editor de equação"
-        className="dialog equation-dialog"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onClose();
-          if (e.key === "Enter" && (mode === "linear" || e.ctrlKey)) apply();
-        }}
-      >
-        <div className="dialog-title">
-          <h2>Editar equação</h2>
-          <button aria-label="Fechar editor" onClick={onClose}>
-            <X size={18} />
-          </button>
-        </div>
-        <div className="tabs">
+    <EditorFrame
+      {...actions}
+      name="Editor de equação"
+      read={read}
+      ready={mode === "linear" || ready}
+      tools={
+        <>
           {(["visual", "linear"] as const).map((m) => (
             <button
               key={m}
-              className={mode === m ? "active" : ""}
+              type="button"
+              aria-pressed={mode === m}
+              title={m === "visual" ? "Notação matemática" : "Entrada linear"}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggle(m)}
             >
               {m === "visual" ? "Notação matemática" : "Entrada linear"}
             </button>
           ))}
-        </div>
-        {mode === "visual" ? (
-          <>
-            <div className="math-host" ref={host} />
+        </>
+      }
+    >
+      {mode === "visual" ? (
+        <>
+          <div
+            className="math-host"
+            ref={host}
+            onInput={() => {
+              const latex = field.current?.getValue() ?? "";
+              let source = latex;
+              try {
+                source = value();
+              } catch {
+                /* An unfinished template can still be edited. */
+              }
+              onDraft({ source });
+            }}
+          />
+          <details className="math-symbols">
+            <summary>Símbolos</summary>
             <div className="palette">
               {[
                 [":=", "\\coloneq"],
@@ -177,6 +169,7 @@ export function VisualEditor({
               ].map(([label, latex]) => (
                 <button
                   key={label}
+                  type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     field.current?.insert(latex);
@@ -187,40 +180,26 @@ export function VisualEditor({
                 </button>
               ))}
             </div>
-          </>
-        ) : (
-          <input
-            autoFocus
-            className="source-input"
-            aria-label="Entrada linear"
-            value={linear}
-            maxLength={1200}
-            onChange={(e) => setLinear(e.target.value)}
-          />
-        )}
-        <p className="hint">
-          Use <code>:=</code> para definir e <code>=</code> para avaliar.
-          Exemplo: <code>L := 6 m</code>.
+          </details>
+        </>
+      ) : (
+        <input
+          autoFocus
+          className="source-input"
+          aria-label="Entrada linear"
+          value={linear}
+          maxLength={1200}
+          onChange={(e) => {
+            setLinear(e.target.value);
+            onDraft({ source: e.target.value });
+          }}
+        />
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button className="quiet" onClick={onClose}>
-            Cancelar
-          </button>
-          <button
-            className="primary"
-            disabled={mode === "visual" && !ready}
-            onClick={apply}
-          >
-            <Check size={15} />
-            Aplicar
-          </button>
-        </div>
-      </section>
-    </div>
+      )}
+    </EditorFrame>
   );
 }

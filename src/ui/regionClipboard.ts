@@ -6,6 +6,7 @@ import {
   type RegionTransfer,
 } from "../core/file";
 import {
+  LINE_BREAK,
   MAX_BLOCKS,
   ordered,
   uid,
@@ -39,7 +40,9 @@ export function writeRegions(
         case "equation":
           return [b.label, b.source].filter(Boolean).join("\n");
         case "text":
-          return [b.label, b.text].filter(Boolean).join("\n");
+          return [b.label, b.text.replaceAll(LINE_BREAK, "\n")]
+            .filter(Boolean)
+            .join("\n");
         case "plot":
           return [
             b.label || "Gráfico XY",

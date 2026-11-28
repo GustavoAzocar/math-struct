@@ -41,7 +41,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 | Tipo | Campos próprios |
 |---|---|
 | `equation` | `source`, `unit`, `precision` e `substitution` |
-| `text` | `text` e `style`, com `body` ou `heading` |
+| `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
 | `summary` | `target` identifica a equação que fornece o resultado. Um vínculo externo colado em outra memória conserva o ID anterior em `missingTarget` e mantém `target` vazio até a escolha da nova origem |

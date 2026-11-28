@@ -1,5 +1,12 @@
 import { flushSync } from "react-dom";
-import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type SyntheticEvent,
+} from "react";
 import {
   Activity,
   BookOpen,
@@ -65,7 +72,13 @@ import {
 } from "../core/model";
 import { beam, oscillator } from "../data/examples";
 import { Inspector, kindName, WelcomeHints } from "./Inspector";
-import { PrintMath, VisualEditor } from "./MathView";
+import { PrintMath } from "./MathView";
+import type {
+  EditField,
+  EditTarget,
+  EditorHandle,
+  EditorDraft,
+} from "./InlineEditor";
 import { Paper, RegionLayer, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
 import { LayoutTools } from "./LayoutTools";
@@ -132,8 +145,16 @@ export function App() {
     [grid, setGrid] = useState(false),
     [fileMenu, setFileMenu] = useState(false);
   const [modal, setModal] = useState<Modal>(null),
-    [editor, setEditor] = useState(""),
+    [editSession, setEditSession] = useState<{
+      target: EditTarget;
+      values: EditorDraft;
+    } | null>(null),
     [mark, setMark] = useState<Point | null>(null);
+  const editor = editSession?.target;
+  function setEditor(target: EditTarget | null) {
+    if (target) setHand(false);
+    setEditSession(target ? { target, values: {} } : null);
+  }
   const [zoom, setZoom] = useState(1),
     [available, setAvailable] = useState(880),
     [notice, setNotice] = useState("");
@@ -207,7 +228,12 @@ export function App() {
         0.24,
         Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
       ) * zoom;
-  const editBlock = doc.blocks.find((b) => b.id === editor);
+  const editorRef = useRef<EditorHandle>(null);
+  const inspectorTimer = useRef<number | undefined>(undefined);
+  function cancelPendingInspector() {
+    window.clearTimeout(inspectorTimer.current);
+  }
+  useEffect(() => cancelPendingInspector, []);
   useEffect(() => {
     if (!stage.current) return;
     const observer = new ResizeObserver(([e]) =>
@@ -248,18 +274,29 @@ export function App() {
   }
   function updateId(id: string, patch: Partial<Block>, group?: string) {
     edit(
-      (d) => ({
-        ...d,
-        blocks: d.blocks.map((b) =>
-          b.id === id ? ({ ...b, ...patch } as Block) : b,
-        ),
-      }),
+      (d) => {
+        const before = d.blocks.find((b) => b.id === id);
+        if (
+          !before ||
+          Object.entries(patch).every(
+            ([key, v]) => Reflect.get(before, key) === v,
+          )
+        )
+          return d;
+        return {
+          ...d,
+          blocks: d.blocks.map((b) =>
+            b === before ? ({ ...b, ...patch } as Block) : b,
+          ),
+        };
+      },
       group ? id + "-" + group : undefined,
     );
     if (patch.y !== undefined)
       setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, patch.y)].id);
   }
   function choose(id: string, show = true, toggle = false, preserve = false) {
+    cancelPendingInspector();
     dispatch({ type: "end" });
     if (toggle) {
       selectMany(
@@ -271,10 +308,14 @@ export function App() {
     }
     if (!preserve || !liveSelection.includes(id)) setSelection(id);
     setMark(null);
-    if (show)
-      setInsp(
-        !(preserve && liveSelection.includes(id) && liveSelection.length > 1),
-      );
+    if (show) {
+      const group =
+        preserve && liveSelection.includes(id) && liveSelection.length > 1;
+      // The inspector may cover or move the region between the two clicks.
+      if (preserve && !group && !insp)
+        inspectorTimer.current = window.setTimeout(() => setInsp(true), 500);
+      else setInsp(!group);
+    }
     if (window.innerWidth < 850) setSide(false);
   }
   function pageTo(id: string) {
@@ -318,6 +359,7 @@ export function App() {
     );
   }
   function reset(next: Worksheet, location: string | null = null) {
+    cancelPendingInspector();
     session.current++;
     setFree(true);
     setFreeZoom(1);
@@ -329,7 +371,7 @@ export function App() {
     path.current = location;
     setPageId(next.print.breaks[0].id);
     setSelection("");
-    setEditor("");
+    setEditor(null);
     setMark(null);
     setInsp(false);
     setModal(null);
@@ -337,7 +379,7 @@ export function App() {
   }
   function replace(action: () => void) {
     setFileMenu(false);
-    if (saved.current !== doc) {
+    if (saved.current !== currentDoc.current) {
       pending.current = action;
       setModal("replace");
     } else action();
@@ -442,7 +484,12 @@ export function App() {
       return;
     } else if (!addPage(b)) return;
     choose(b.id);
-    if (b.kind === "equation" && !b.source) setEditor(b.id);
+    if (b.kind === "equation" && !b.source)
+      setEditor({ id: b.id, field: "source" });
+    if (b.kind === "text")
+      setEditor({ id: b.id, field: "text", range: [0, b.text.length] });
+    if ((b.kind === "text" || b.kind === "equation") && window.innerWidth < 850)
+      setInsp(false);
     return b.id;
   }
   function remove() {
@@ -591,25 +638,72 @@ export function App() {
       canvas.current?.insertionPoint() ?? { x: 0, y: page.startY };
     setGuides((g) => [...g, { id: uid(), axis, position: point[axis] }]);
   }
-  function openEditor(id: string) {
+  function openEditor(id: string, field?: EditField, range?: [number, number]) {
     const b = viewBlocks.find((v) => v.id === id);
     if (!b) return;
-    choose(id);
-    if (b.kind === "equation") setEditor(id);
-    if (b.kind === "summary" && b.target) jump(b.target);
+    choose(id, false);
+    if (window.innerWidth < 850) setInsp(false);
+    if (free && freeZoom < 0.08) {
+      canvas.current?.zoom("actual");
+      revealRegion(b);
+    }
+    setEditor({
+      id,
+      field:
+        field ??
+        (b.kind === "equation"
+          ? "source"
+          : b.kind === "text"
+            ? "text"
+            : "label"),
+      range,
+    });
+  }
+  function finishEditor(patch?: EditorDraft, restoreFocus = true) {
+    if (!editor) return;
+    if (patch) updateId(editor.id, patch);
+    setEditor(null);
+    if (restoreFocus)
+      document
+        .querySelector<HTMLElement>(
+          '.editor-paper [data-region="' + CSS.escape(editor.id) + '"]',
+        )
+        ?.focus({ preventScroll: true });
+  }
+  function commitEditor() {
+    if (!editorRef.current) return true;
+    let ok = false;
+    flushSync(() => {
+      ok = editorRef.current?.apply() ?? true;
+    });
+    return ok;
+  }
+  function leaveEditor(e: SyntheticEvent) {
+    if (!editorRef.current || !(e.target instanceof Element)) return;
+    if (
+      e.target.closest(".inline-editor, [data-keep-editor]") ||
+      (e.type === "focus" && e.target.matches(".block.editing")) ||
+      (e.nativeEvent instanceof MouseEvent && e.nativeEvent.button === 1)
+    )
+      return;
+    if (!editorRef.current.apply(false)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }
   async function save(asCopy = false) {
     setFileMenu(false);
-    if (saveInProgress.current) return;
+    if (saveInProgress.current || !commitEditor()) return;
     saveInProgress.current = true;
     const origin = session.current;
     try {
-      const snapshot = asCopy ? { ...doc, documentId: uid() } : doc;
+      const source = currentDoc.current;
+      const snapshot = asCopy ? { ...source, documentId: uid() } : source;
       const reply = await saveDocument(snapshot, path.current, asCopy);
       if (reply.saved && origin === session.current) {
         path.current = reply.path;
         saved.current = snapshot;
-        if (asCopy) dispatch({ type: "saveAs", source: doc, copy: snapshot });
+        if (asCopy) dispatch({ type: "saveAs", source, copy: snapshot });
         setNotice("Arquivo .mathstruct salvo.");
       }
     } catch (e) {
@@ -619,6 +713,7 @@ export function App() {
     }
   }
   async function open() {
+    if (!commitEditor()) return;
     setFileMenu(false);
     if (!isTauri()) {
       inputFile.current?.click();
@@ -692,6 +787,7 @@ export function App() {
     };
   }, []);
   function print() {
+    if (!commitEditor()) return;
     setFileMenu(false);
     window.print();
   }
@@ -700,10 +796,15 @@ export function App() {
       const control = e.ctrlKey || e.metaKey,
         k = e.key.toLowerCase();
       const writing = isEditorEvent(e);
+      if (e.defaultPrevented || e.isComposing) return;
       if (k === "escape") {
+        if (editor) {
+          finishEditor();
+          return;
+        }
         setFileMenu(false);
         setModal(null);
-        setEditor("");
+        setEditor(null);
         setMark(null);
         setSelection("");
         setSpacePreview(null);
@@ -711,7 +812,7 @@ export function App() {
         arrowGesture.current = null;
         return;
       }
-      if (editor || modal) return;
+      if (modal) return;
       if (control && k === "s") {
         e.preventDefault();
         void save(e.shiftKey);
@@ -727,7 +828,7 @@ export function App() {
         print();
         return;
       }
-      if (writing || e.defaultPrevented || e.isComposing) return;
+      if (editor || writing) return;
       if (free && control && !e.altKey && ["+", "=", "-", "0"].includes(k)) {
         e.preventDefault();
         canvas.current?.zoom(k === "0" ? "actual" : k === "-" ? "out" : "in");
@@ -899,6 +1000,16 @@ export function App() {
     scale,
     onSelect: (id, show, toggle) => choose(id, show, toggle, true),
     onEdit: openEditor,
+    editing: editSession
+      ? {
+          ...editSession,
+          onDraft: (values) =>
+            setEditSession((current) => current && { ...current, values }),
+          editorRef,
+          onApply: finishEditor,
+          onCancel: () => finishEditor(),
+        }
+      : undefined,
     onJump: jump,
     onMove: (id, x, y) => updateId(id, { x, y }),
     onResize: (id, w) => updateId(id, { w }),
@@ -908,11 +1019,21 @@ export function App() {
     },
     onInsert: (p, source = "") => {
       const id = add("equation", p, { source });
-      if (id) setEditor(id);
+      if (id) setEditor({ id, field: "source" });
     },
   };
   return (
-    <div className="app" onBlurCapture={() => dispatch({ type: "end" })}>
+    <div
+      className="app"
+      onPointerDownCapture={(e) => {
+        cancelPendingInspector();
+        leaveEditor(e);
+      }}
+      onKeyDownCapture={cancelPendingInspector}
+      onClickCapture={leaveEditor}
+      onFocusCapture={leaveEditor}
+      onBlurCapture={() => dispatch({ type: "end" })}
+    >
       <header className="app-header">
         <div className="brand">
           <img src={import.meta.env.BASE_URL + "mark.svg"} alt="" />
@@ -1183,6 +1304,7 @@ export function App() {
             </button>
             <div
               className="view-tools"
+              data-keep-editor
               role="group"
               aria-label="Navegação e exibição"
             >
@@ -1193,7 +1315,9 @@ export function App() {
                   aria-label="Ferramenta de mão"
                   aria-pressed={hand}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => setHand((value) => !value)}
+                  onClick={() => {
+                    if (commitEditor()) setHand((value) => !value);
+                  }}
                 >
                   <Hand size={15} aria-hidden="true" />
                 </button>
@@ -1416,7 +1540,17 @@ export function App() {
             doc={doc}
             page={page}
             paged={!free}
-            block={selected}
+            block={
+              selected && editSession?.target.id === selected.id
+                ? { ...selected, ...editSession.values }
+                : selected
+            }
+            pendingEquation={
+              selected?.kind === "equation" &&
+              editSession?.target.id === selected.id &&
+              editSession.values.source !== undefined &&
+              editSession.values.source !== selected.source
+            }
             results={results}
             update={(patch, g) => {
               if (!selected) return;
@@ -1488,16 +1622,6 @@ export function App() {
             <X size={14} />
           </button>
         </div>
-      )}
-      {editBlock?.kind === "equation" && (
-        <VisualEditor
-          source={editBlock.source}
-          onClose={() => setEditor("")}
-          onApply={(source) => {
-            updateId(editBlock.id, { source });
-            setEditor("");
-          }}
-        />
       )}
       {modal && (
         <div
@@ -1605,6 +1729,13 @@ export function App() {
                       "Ctrl / ⌘ + X / C / V",
                       "Recortar, copiar ou colar regiões",
                     ],
+                    ["Duplo clique / Enter", "Editar a região na folha"],
+                    [
+                      "Enter / Shift + Enter no texto",
+                      "Novo parágrafo / quebra de linha",
+                    ],
+                    ["Ctrl / ⌘ + Enter", "Confirmar a edição na folha"],
+                    ["Esc durante a edição", "Cancelar e voltar à região"],
                     ["Ctrl / ⌘ + D", "Duplicar as regiões selecionadas"],
                     ["Esc", "Limpar seleção ou cancelar arraste"],
                     ["Delete", "Excluir as regiões selecionadas"],
