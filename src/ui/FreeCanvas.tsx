@@ -422,6 +422,8 @@ export function FreeCanvas({
     .filter(
       (r) =>
         r.block.id === actions.selected ||
+        (regionGesture.current !== null &&
+          actions.selection?.includes(r.block.id)) ||
         r.block.id === focused ||
         (r.block.x <= right + overscan &&
           r.right >= left - overscan &&
@@ -450,7 +452,7 @@ export function FreeCanvas({
       onPointerUpCapture={endPan}
       onPointerCancel={endPan}
       onGotPointerCapture={(e) => {
-        if ((e.target as Element).closest(".drag, .resize"))
+        if ((e.target as Element).matches(".drag, .resize, .free-body"))
           regionGesture.current = e.pointerId;
       }}
       onLostPointerCapture={(e) => {
@@ -474,7 +476,9 @@ export function FreeCanvas({
           e.altKey ||
           e.ctrlKey ||
           e.metaKey ||
-          !window.getSelection()?.isCollapsed
+          !window.getSelection()?.isCollapsed ||
+          e.defaultPrevented ||
+          actions.selection?.length
         )
           return;
         const target = e.target as HTMLElement;
@@ -538,6 +542,7 @@ export function FreeCanvas({
             onInsert={hand ? undefined : actions.onInsert}
             className="free-body"
             blocks={visible}
+            selectionBlocks={blocks}
             origin={origin}
             scale={scale}
           />

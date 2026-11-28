@@ -34,7 +34,12 @@ import {
   ChartSpline,
 } from "lucide-react";
 import { calculate } from "../core/engine";
-import { deserialize, MAX_FILE_BYTES, validImage } from "../core/file";
+import {
+  deserialize,
+  serialize,
+  MAX_FILE_BYTES,
+  validImage,
+} from "../core/file";
 import { isTauri, openNative, saveDocument } from "../core/files";
 import {
   arrangePages,
@@ -62,6 +67,7 @@ import { Inspector, kindName, WelcomeHints } from "./Inspector";
 import { PrintMath, VisualEditor } from "./MathView";
 import { Paper, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
+import { moveRegions } from "./selection";
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
 
@@ -80,7 +86,7 @@ export function App() {
   const { history, dispatch, edit, draftStatus } = useDocument(),
     doc = history.doc;
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
-    [selection, setSelection] = useState(""),
+    [selectionIds, setSelectionIds] = useState<string[]>([]),
     [insp, setInsp] = useState(false);
   const [free, setFree] = useState(true);
   const [hand, setHand] = useState(false);
@@ -104,7 +110,21 @@ export function App() {
     pageIndex = pages.indexOf(page);
   const blocks = doc.blocks;
   const viewBlocks = free ? blocks : page.blocks;
-  const selected = viewBlocks.find((b) => b.id === selection);
+  const liveSelection = selectionIds.filter((id) =>
+    blocks.some((b) => b.id === id),
+  );
+  const selection = liveSelection.at(-1) ?? "";
+  const selected = blocks.find((b) => b.id === selection);
+  function setSelection(id: string) {
+    setSelectionIds(id ? [id] : []);
+  }
+  function selectMany(ids: string[]) {
+    window.getSelection()?.removeAllRanges();
+    setSelectionIds(ids);
+    setMark(null);
+    if (ids.length > 1) setInsp(false);
+  }
+  const arrowGesture = useRef<string | null>(null);
   const navigation = useMemo(
     () =>
       ordered(viewBlocks).filter(
@@ -186,10 +206,22 @@ export function App() {
     if (patch.y !== undefined)
       setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, patch.y)].id);
   }
-  function choose(id: string, show = true) {
-    setSelection(id);
+  function choose(id: string, show = true, toggle = false, preserve = false) {
+    dispatch({ type: "end" });
+    if (toggle) {
+      selectMany(
+        liveSelection.includes(id)
+          ? liveSelection.filter((v) => v !== id)
+          : [...liveSelection, id],
+      );
+      return;
+    }
+    if (!preserve || !liveSelection.includes(id)) setSelection(id);
     setMark(null);
-    if (show) setInsp(true);
+    if (show)
+      setInsp(
+        !(preserve && liveSelection.includes(id) && liveSelection.length > 1),
+      );
     if (window.innerWidth < 850) setSide(false);
   }
   function pageTo(id: string) {
@@ -359,13 +391,18 @@ export function App() {
     return b.id;
   }
   function remove() {
-    if (selected) {
-      edit((d) => ({
-        ...d,
-        blocks: d.blocks.filter((b) => b.id !== selected.id),
-      }));
-      setSelection("");
-    }
+    if (!liveSelection.length) return;
+    const ids = new Set(liveSelection);
+    edit((d) => ({ ...d, blocks: d.blocks.filter((b) => !ids.has(b.id)) }));
+    setSelection("");
+  }
+  function moveSelected(
+    ids: readonly string[],
+    dx: number,
+    dy: number,
+    group?: string,
+  ) {
+    edit((d) => moveRegions(d, ids, { x: dx, y: dy }), group);
   }
   function openEditor(id: string) {
     const b = viewBlocks.find((v) => v.id === id);
@@ -488,6 +525,9 @@ export function App() {
         setModal(null);
         setEditor("");
         setMark(null);
+        setSelection("");
+        dispatch({ type: "end" });
+        arrowGesture.current = null;
         return;
       }
       if (editor || modal) return;
@@ -525,14 +565,142 @@ export function App() {
         dispatch({ type: k === "y" || e.shiftKey ? "redo" : "undo" });
         return;
       }
-      if (k === "delete" && selected && window.getSelection()?.isCollapsed) {
+      if (control && !e.altKey && k === "a") {
+        e.preventDefault();
+        selectMany(blocks.map((b) => b.id));
+        return;
+      }
+      const directions: Record<string, Point> = {
+        ArrowLeft: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 },
+        ArrowUp: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 },
+      };
+      if (
+        !control &&
+        !e.altKey &&
+        directions[e.key] &&
+        liveSelection.length &&
+        window.getSelection()?.isCollapsed
+      ) {
+        e.preventDefault();
+        arrowGesture.current ??= uid();
+        const step = e.shiftKey ? 8 : 1;
+        moveSelected(
+          liveSelection,
+          directions[e.key].x * step,
+          directions[e.key].y * step,
+          arrowGesture.current,
+        );
+        return;
+      }
+      if (
+        (k === "delete" || k === "backspace") &&
+        selected &&
+        window.getSelection()?.isCollapsed
+      ) {
         e.preventDefault();
         remove();
         return;
       }
     }
+    function endArrows(e: Event) {
+      if (e instanceof KeyboardEvent && !e.key.startsWith("Arrow")) return;
+      arrowGesture.current = null;
+      dispatch({ type: "end" });
+    }
     window.addEventListener("keydown", keys);
-    return () => window.removeEventListener("keydown", keys);
+    window.addEventListener("keyup", endArrows);
+    window.addEventListener("blur", endArrows);
+    return () => {
+      window.removeEventListener("keydown", keys);
+      window.removeEventListener("keyup", endArrows);
+      window.removeEventListener("blur", endArrows);
+    };
+  });
+  useEffect(() => {
+    const mime = "application/x-mathstruct-regions+json";
+    function editing(e: ClipboardEvent) {
+      return (
+        editor ||
+        modal ||
+        e
+          .composedPath()
+          .some(
+            (n) =>
+              n instanceof HTMLElement &&
+              (["INPUT", "TEXTAREA", "SELECT", "MATH-FIELD"].includes(
+                n.tagName,
+              ) ||
+                n.isContentEditable),
+          )
+      );
+    }
+    function copy(e: ClipboardEvent) {
+      if (
+        editing(e) ||
+        e.defaultPrevented ||
+        !window.getSelection()?.isCollapsed ||
+        !e.clipboardData ||
+        !liveSelection.length
+      )
+        return;
+      const ids = new Set(liveSelection);
+      const data = serialize({
+        ...doc,
+        blocks: doc.blocks.filter((b) => ids.has(b.id)),
+      });
+      e.clipboardData.setData(mime, data);
+      e.clipboardData.setData("text/plain", data);
+      e.preventDefault();
+      if (e.type === "cut") remove();
+    }
+    function paste(e: ClipboardEvent) {
+      if (editing(e) || e.defaultPrevented || !e.clipboardData) return;
+      const data =
+        e.clipboardData.getData(mime) || e.clipboardData.getData("text/plain");
+      if (!data || data.length > MAX_FILE_BYTES) return;
+      let copied: Worksheet;
+      try {
+        copied = deserialize(data);
+      } catch {
+        return;
+      }
+      if (!copied.blocks.length) return;
+      e.preventDefault();
+      if (doc.blocks.length + copied.blocks.length > MAX_BLOCKS) {
+        setNotice("Limite de 650 regiões atingido.");
+        return;
+      }
+      const ids = new Map(copied.blocks.map((b) => [b.id, uid()]));
+      const left = Math.min(...copied.blocks.map((b) => b.x));
+      const top = Math.min(...copied.blocks.map((b) => b.y));
+      const target = mark ?? { x: left + 16, y: top + 16 };
+      const pasted = moveRegions(
+        copied,
+        copied.blocks.map((b) => b.id),
+        { x: target.x - left, y: target.y - top },
+      ).blocks.map(
+        (b) =>
+          ({
+            ...b,
+            id: ids.get(b.id)!,
+            ...(b.kind === "summary"
+              ? { target: ids.get(b.target) ?? b.target }
+              : {}),
+          }) as Block,
+      );
+      edit((d) => ({ ...d, blocks: [...d.blocks, ...pasted] }));
+      selectMany(pasted.map((b) => b.id));
+    }
+    window.addEventListener("copy", copy);
+    window.addEventListener("cut", copy);
+    window.addEventListener("paste", paste);
+    return () => {
+      window.removeEventListener("copy", copy);
+      window.removeEventListener("cut", copy);
+      window.removeEventListener("paste", paste);
+    };
   });
   const chooseExample = (fn: () => Worksheet) => {
     setModal(null);
@@ -541,10 +709,14 @@ export function App() {
   const regionActions: RegionProps = {
     results,
     selected: selection,
+    selection: liveSelection,
+    selectionBlocks: blocks,
+    onSelection: selectMany,
+    onMoveGroup: (ids, dx, dy) => moveSelected(ids, dx, dy),
     grid,
     mark,
     scale,
-    onSelect: choose,
+    onSelect: (id, show, toggle) => choose(id, show, toggle, true),
     onEdit: openEditor,
     onJump: jump,
     onMove: (id, x, y) => updateId(id, { x, y }),
@@ -1002,6 +1174,11 @@ export function App() {
           {errors ? errors + " região(ões) com erro" : "Cálculos atualizados"}
         </span>
         <span className="status-count">{viewBlocks.length} regiões</span>
+        {liveSelection.length > 0 && (
+          <span aria-live="polite" aria-label="Seleção de regiões">
+            {liveSelection.length} região(ões) selecionada(s)
+          </span>
+        )}
         <span className="draft-status">{draftStatus}</span>
         <span>v0.1.0</span>
       </footer>
@@ -1131,8 +1308,28 @@ export function App() {
                     ["Ctrl / ⌘ + 0", "Restaurar zoom de 100%"],
                     ["Alt + 1", "Enquadrar todo o conteúdo"],
                     ["Alt + 2", "Voltar à região selecionada"],
-                    ["Setas", "Rolar a área de cálculo em foco"],
-                    ["Delete", "Excluir a região selecionada"],
+                    [
+                      "Arrastar no vazio",
+                      "Selecionar regiões que tocam o retângulo",
+                    ],
+                    [
+                      "Shift / Ctrl / ⌘ + clique",
+                      "Adicionar ou retirar uma região",
+                    ],
+                    [
+                      "Ctrl / ⌘ + A",
+                      "Selecionar todas as regiões do documento",
+                    ],
+                    [
+                      "Setas / Shift + setas",
+                      "Mover seleção em 1 / 8 px; sem seleção, rolar",
+                    ],
+                    [
+                      "Ctrl / ⌘ + X / C / V",
+                      "Recortar, copiar ou colar regiões",
+                    ],
+                    ["Esc", "Limpar seleção ou cancelar arraste"],
+                    ["Delete", "Excluir as regiões selecionadas"],
                   ].map(([k, v]) => (
                     <div key={k}>
                       <dt>{v}</dt>

@@ -1,4 +1,6 @@
 import {
+  useEffect,
+  useState,
   useLayoutEffect,
   useRef,
   type CSSProperties,
@@ -20,6 +22,7 @@ import {
   type Equation,
   type Point,
 } from "../core/model";
+import { groupDelta, intersects } from "./selection";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView } from "./MathView";
@@ -28,9 +31,13 @@ export interface RegionProps {
   results: Map<string, Result>;
   grid?: boolean;
   selected?: string;
+  selection?: readonly string[];
+  selectionBlocks?: readonly Block[];
+  onSelection?: (ids: string[]) => void;
+  onMoveGroup?: (ids: readonly string[], dx: number, dy: number) => void;
   scale?: number;
   mark?: Point | null;
-  onSelect?: (id: string, showInspector?: boolean) => void;
+  onSelect?: (id: string, showInspector?: boolean, toggle?: boolean) => void;
   onEdit?: (id: string) => void;
   onMove?: (id: string, x: number, y: number) => void;
   onResize?: (id: string, width: number) => void;
@@ -97,6 +104,10 @@ export function RegionLayer({
   origin,
   results,
   selected,
+  selection = selected ? [selected] : [],
+  selectionBlocks = blocks,
+  onSelection,
+  onMoveGroup,
   grid,
   scale = 1,
   mark,
@@ -118,6 +129,12 @@ export function RegionLayer({
   const factor = projected ? scale : 1;
   const compact = projected && scale < 0.08;
   const body = useRef<HTMLDivElement>(null);
+  const suppressClick = useRef(false);
+  const cleanup = useRef<(() => void) | null>(null);
+  const [marquee, setMarquee] = useState<{ start: Point; end: Point } | null>(
+    null,
+  );
+  useEffect(() => () => cleanup.current?.(), []);
   const space = useRef({ origin, scale });
   useLayoutEffect(() => {
     space.current = { origin, scale };
@@ -152,6 +169,8 @@ export function RegionLayer({
     const handle = e.currentTarget,
       el = handle.closest(".block") as HTMLElement;
     const stage = el.closest<HTMLElement>(".free-stage");
+    el.focus({ preventScroll: true });
+    window.getSelection()?.removeAllRanges();
     const start = point(e);
     let pointer = { clientX: e.clientX, clientY: e.clientY };
     let frame = 0;
@@ -159,7 +178,15 @@ export function RegionLayer({
       y = b.y,
       width = b.w;
     const originalWidth = el.style.width;
+    const members =
+      action === "move" && selection.includes(b.id)
+        ? selectionBlocks.filter((v) => selection.includes(v.id))
+        : [b];
+    const memberIds = new Set(members.map((v) => v.id));
+    const elements = new Set<HTMLElement>();
     onSelect?.(b.id, false);
+    suppressClick.current = true;
+    let delta = { x: 0, y: 0 };
     handle.setPointerCapture(e.pointerId);
     function preview() {
       const p = point(pointer);
@@ -169,9 +196,20 @@ export function RegionLayer({
         width = dx === 0 ? b.w : align(b.w + dx, 90);
         el.style.width = width + "px";
       } else {
-        x = dx === 0 ? b.x : align(b.x + dx);
-        y = dy === 0 ? b.y : align(b.y + dy);
-        el.style.transform = `translate(${x - b.x}px, ${y - b.y}px)`;
+        delta = groupDelta(members, {
+          x: dx === 0 ? 0 : align(b.x + dx) - b.x,
+          y: dy === 0 ? 0 : align(b.y + dy) - b.y,
+        });
+        x = b.x + delta.x;
+        y = b.y + delta.y;
+        for (const element of body.current?.querySelectorAll<HTMLElement>(
+          "[data-region]",
+        ) ?? []) {
+          if (!memberIds.has(element.dataset.region!)) continue;
+          elements.add(element);
+          const f = compact ? factor : 1;
+          element.style.transform = `translate(${delta.x * f}px, ${delta.y * f}px)`;
+        }
       }
     }
     function scrollAtEdge() {
@@ -214,17 +252,167 @@ export function RegionLayer({
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", finish);
       handle.removeEventListener("pointercancel", finish);
-      el.style.transform = "";
+      window.removeEventListener("keydown", cancel);
+      cleanup.current = null;
+      for (const element of elements) element.style.transform = "";
       el.style.width = originalWidth;
       if (ev.type === "pointerup") {
         if (width !== b.w) onResize?.(b.id, width);
-        if (x !== b.x || y !== b.y) onMove?.(b.id, x, y);
+        if (x !== b.x || y !== b.y) {
+          if (onMoveGroup)
+            onMoveGroup(
+              members.map((v) => v.id),
+              delta.x,
+              delta.y,
+            );
+          else onMove?.(b.id, x, y);
+        }
       }
     }
+    function cancel(ev: KeyboardEvent) {
+      if (ev.key !== "Escape") return;
+      finish(
+        new globalThis.PointerEvent("pointercancel", {
+          pointerId: e.pointerId,
+        }),
+      );
+      if (handle.hasPointerCapture(e.pointerId))
+        handle.releasePointerCapture(e.pointerId);
+    }
+    cleanup.current = () =>
+      finish(
+        new globalThis.PointerEvent("pointercancel", {
+          pointerId: e.pointerId,
+        }),
+      );
+    window.addEventListener("keydown", cancel);
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", finish);
     handle.addEventListener("pointercancel", finish);
     handle.addEventListener("lostpointercapture", finish);
+  }
+  function startSelection(e: PointerEvent<HTMLDivElement>) {
+    if (
+      e.target !== e.currentTarget ||
+      !onSelection ||
+      !e.isPrimary ||
+      e.button !== 0
+    )
+      return;
+    e.preventDefault();
+    const layer = e.currentTarget;
+    layer.focus({ preventScroll: true });
+    window.getSelection()?.removeAllRanges();
+    const start = point(e);
+    const initial = e.shiftKey || e.ctrlKey || e.metaKey ? [...selection] : [];
+    let moved = false;
+    let end = start;
+    let pointer = { clientX: e.clientX, clientY: e.clientY };
+    let frame = 0;
+    const stage = layer.closest<HTMLElement>(".stage");
+    layer.setPointerCapture(e.pointerId);
+    function preview() {
+      end = point(pointer);
+      if (Math.hypot(end.x - start.x, end.y - start.y) * scale > 3)
+        moved = true;
+      if (moved) setMarquee({ start, end });
+    }
+    function scroll() {
+      frame = 0;
+      if (!stage || !moved) return;
+      const rect = stage.getBoundingClientRect();
+      const step = (v: number, low: number, high: number) =>
+        v < low + 28
+          ? -Math.min(14, Math.ceil((low + 28 - v) / 3))
+          : v > high - 28
+            ? Math.min(14, Math.ceil((v - high + 28) / 3))
+            : 0;
+      const dx = step(
+        pointer.clientX,
+        rect.left,
+        rect.left + stage.clientWidth,
+      );
+      const dy = step(pointer.clientY, rect.top, rect.top + stage.clientHeight);
+      if (!dx && !dy) return;
+      stage.scrollBy(dx, dy);
+      preview();
+      frame = requestAnimationFrame(scroll);
+    }
+    function move(ev: globalThis.PointerEvent) {
+      if (ev.pointerId !== e.pointerId) return;
+      pointer = ev;
+      preview();
+      if (!frame) frame = requestAnimationFrame(scroll);
+    }
+    function finish(ev: globalThis.PointerEvent) {
+      if (ev.pointerId !== e.pointerId) return;
+      cancelAnimationFrame(frame);
+      layer.removeEventListener("pointermove", move);
+      layer.removeEventListener("pointerup", finish);
+      layer.removeEventListener("pointercancel", finish);
+      layer.removeEventListener("lostpointercapture", finish);
+      window.removeEventListener("keydown", cancel);
+      cleanup.current = null;
+      setMarquee(null);
+      if (!moved || ev.type !== "pointerup") {
+        if (moved) suppressClick.current = true;
+        return;
+      }
+      pointer = ev;
+      preview();
+      setMarquee(null);
+      suppressClick.current = true;
+      const rect = {
+        left: Math.min(start.x, end.x),
+        right: Math.max(start.x, end.x),
+        top: Math.min(start.y, end.y),
+        bottom: Math.max(start.y, end.y),
+      };
+      const included = selectionBlocks
+        .filter((b) => {
+          const el = layer.querySelector<HTMLElement>(
+            '[data-region="' + CSS.escape(b.id) + '"]',
+          );
+          const w =
+            el && !el.classList.contains("overview-region")
+              ? el.offsetWidth
+              : b.w;
+          const h =
+            el && !el.classList.contains("overview-region")
+              ? el.offsetHeight
+              : blockHeight(b);
+          return intersects(rect, {
+            left: b.x,
+            top: b.y,
+            right: b.x + w,
+            bottom: b.y + h,
+          });
+        })
+        .map((b) => b.id);
+      onSelection?.([...new Set([...initial, ...included])]);
+    }
+    function cancel(ev: KeyboardEvent) {
+      if (ev.key !== "Escape") return;
+      moved = true; // suppress the click following cancellation
+      finish(
+        new globalThis.PointerEvent("pointercancel", {
+          pointerId: e.pointerId,
+        }),
+      );
+      if (layer.hasPointerCapture(e.pointerId))
+        layer.releasePointerCapture(e.pointerId);
+    }
+    cleanup.current = () =>
+      finish(
+        new globalThis.PointerEvent("pointercancel", {
+          pointerId: e.pointerId,
+        }),
+      );
+    window.addEventListener("keydown", cancel);
+    layer.addEventListener("pointermove", move);
+    layer.addEventListener("pointerup", finish);
+    layer.addEventListener("pointercancel", finish);
+    layer.addEventListener("lostpointercapture", finish);
   }
   return (
     <div
@@ -247,6 +435,16 @@ export function RegionLayer({
         }
       }}
       ref={body}
+      onPointerDownCapture={() => {
+        suppressClick.current = false;
+      }}
+      onPointerDown={startSelection}
+      onClickCapture={(e) => {
+        if (suppressClick.current) {
+          suppressClick.current = false;
+          e.stopPropagation();
+        }
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget && onMark) {
           e.currentTarget.focus({ preventScroll: true });
@@ -257,6 +455,19 @@ export function RegionLayer({
         if (e.target === e.currentTarget) onInsert?.(insertionPoint(e));
       }}
     >
+      {marquee && (
+        <div
+          className="selection-marquee"
+          aria-hidden="true"
+          style={{
+            left:
+              (Math.min(marquee.start.x, marquee.end.x) - origin.x) * factor,
+            top: (Math.min(marquee.start.y, marquee.end.y) - origin.y) * factor,
+            width: Math.abs(marquee.end.x - marquee.start.x) * factor,
+            height: Math.abs(marquee.end.y - marquee.start.y) * factor,
+          }}
+        />
+      )}
       {mark && (
         <i
           className="insertion"
@@ -276,7 +487,7 @@ export function RegionLayer({
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
-            className={`block b-${b.kind} ${compact ? "overview-region" : ""} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
+            className={`block b-${b.kind} ${compact ? "overview-region" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
               left: (b.x - origin.x) * factor,
               top: (b.y - origin.y) * factor,
@@ -296,6 +507,7 @@ export function RegionLayer({
                   !selection.isCollapsed &&
                   e.currentTarget.contains(selection.anchorNode)
                 ),
+                e.shiftKey || e.ctrlKey || e.metaKey,
               );
             }}
             onDoubleClick={(e) => {
@@ -316,7 +528,14 @@ export function RegionLayer({
                   <button
                     className="drag"
                     aria-label={"Mover " + (b.label || "região")}
-                    onPointerDown={(e) => gesture(e, b, "move")}
+                    onPointerDown={(e) => {
+                      if (e.shiftKey || e.ctrlKey || e.metaKey) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onSelect?.(b.id, false, true);
+                        suppressClick.current = true;
+                      } else gesture(e, b, "move");
+                    }}
                   >
                     <GripVertical size={15} aria-hidden="true" />
                   </button>

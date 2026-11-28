@@ -134,9 +134,16 @@ test("enquadra duas regiões e volta à selecionada por mouse e teclado, preserv
   const back = page.getByRole("button", { name: "Voltar à seleção" });
   for (const keyboard of [false, true]) {
     if (keyboard) {
-      await selected.focus();
+      // With a selection, arrows now move regions (MS-35). Clear it to pan.
+      await page.keyboard.press("Escape");
+      await canvas(page).focus();
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowDown");
+      await page
+        .locator(".outline-list")
+        .getByRole("button", { name: "Valor duplicado", exact: true })
+        .focus();
+      await page.keyboard.press("Enter");
       await page.keyboard.press("Alt+1");
     } else await fit.click();
     await expect(other).toBeInViewport({ ratio: 1 });

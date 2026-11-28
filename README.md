@@ -23,7 +23,15 @@ Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execut
 4. Selecione **Páginas**, crie uma página, insira **Vínculo** e escolha a equação do momento. Selecione o título da página no navegador e use **Subir página** para transformá-la na capa. O vínculo leva à equação em outra página.
 5. **Salvar** grava um arquivo `.mathstruct`. **Arquivo → Abrir arquivo** restaura a memória. **Exportar PDF** abre a impressão do sistema. Selecione o destino PDF, papel A4, escala de 100% e desative cabeçalhos do navegador quando oferecidos.
 
-Na **Área livre**, arraste com a ferramenta **Mão** ou com o botão central do mouse para percorrer a memória. Use **Ctrl** (ou **⌘**) com a roda para aproximar um símbolo sob o ponteiro. Com o teclado, **Ctrl/⌘ + mais ou menos** aplica zoom no foco e as **setas** rolam a área. **Enquadrar conteúdo** (`Alt+1`) mostra todas as regiões. **Voltar à seleção** (`Alt+2`) centraliza a região e recupera o zoom que você usava antes de enquadrar. O botão **1:1** restaura 100%.
+Na **Área livre**, arraste com a ferramenta **Mão** ou com o botão central do mouse para percorrer a memória. Use **Ctrl** (ou **⌘**) com a roda para aproximar um símbolo sob o ponteiro. Com o teclado, **Ctrl/⌘ + mais ou menos** aplica zoom no foco e as **setas** rolam a área quando não há regiões selecionadas. **Enquadrar conteúdo** (`Alt+1`) mostra todas as regiões. **Voltar à seleção** (`Alt+2`) centraliza a região e recupera o zoom que você usava antes de enquadrar. O botão **1:1** restaura 100%.
+
+### Selecionar e reorganizar regiões
+
+Arraste no espaço vazio para desenhar um retângulo: todas as regiões que ele tocar, mesmo parcialmente, entram na seleção. **Shift**, **Ctrl** ou **⌘ + clique** adicionam ou retiram uma região; o retângulo com modificador acrescenta regiões à seleção atual. O rodapé informa a quantidade selecionada. **Esc** limpa a seleção ou cancela a prévia de um arraste.
+
+Arraste a alça esquerda de qualquer região selecionada para mover o grupo. As **setas** movem em 1 px lógico; **Shift + setas**, em 8 px. O grupo mantém o espaçamento, inclusive com grade, zoom, rolagem e no limite da origem. Um arraste ou uma sequência de repetições de uma seta mantida pressionada é uma única edição para **desfazer/refazer**. A posição resultante determina a ordem espacial de cálculo.
+
+**Ctrl/⌘ + A** seleciona todas as regiões do documento, inclusive fora da tela ou de outra página. **Delete** ou **Backspace** excluem o grupo. **Ctrl/⌘ + X**, **C** e **V** recortam, copiam e colam o mesmo conjunto. A colagem cria novos IDs, preserva vínculos internos e usa o ponto de inserção ou um deslocamento comum de 16 px. Os atalhos e a área de transferência do editor de texto ou matemática têm prioridade enquanto ele está em edição. Selecionar texto diretamente na folha também continua possível.
 
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 
