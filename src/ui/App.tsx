@@ -1080,7 +1080,7 @@ export function App() {
     >
       <header className="app-header">
         <div className="brand">
-          <img src={import.meta.env.BASE_URL + "mark.svg"} alt="" />
+          <img src={import.meta.env.BASE_URL + "mathstruct-pitagoras.webp"} alt="" />
           <span>
             Math<strong>Struct</strong>
           </span>
