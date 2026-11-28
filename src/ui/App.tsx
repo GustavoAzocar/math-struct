@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -65,8 +65,23 @@ import {
 import { beam, oscillator } from "../data/examples";
 import { Inspector, kindName, WelcomeHints } from "./Inspector";
 import { PrintMath, VisualEditor } from "./MathView";
-import { Paper, type RegionProps } from "./Paper";
+import { Paper, RegionLayer, type RegionProps } from "./Paper";
 import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
+import { LayoutTools } from "./LayoutTools";
+import {
+  alignRegions,
+  alignToGuide,
+  applyPositions,
+  distributeRegions,
+  verticalSpace,
+  type Alignment,
+  type Axis,
+  type Guide,
+  type LayoutResult,
+  type RegionBox,
+  type RulerUnit,
+  type Position,
+} from "./layout";
 import { moveRegions } from "./selection";
 import { useDocument } from "./useDocument";
 import { MIN_ZOOM, MAX_ZOOM, zoomPercent } from "./viewport";
@@ -105,6 +120,27 @@ export function App() {
   const [zoom, setZoom] = useState(1),
     [available, setAvailable] = useState(880),
     [notice, setNotice] = useState("");
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [rulers, setRulers] = useState(false);
+  const [rulerUnit, setRulerUnit] = useState<RulerUnit>("px");
+  const [guides, setGuides] = useState<Guide[]>([]);
+  const [spaceLine, setSpaceLine] = useState(0);
+  const [spaceAmount, setSpaceAmount] = useState("30");
+  const [measureDoc, setMeasureDoc] = useState<Worksheet | null>(null);
+  const measurement = useRef<HTMLDivElement>(null);
+  const layoutBusy = useRef(false);
+  const currentDoc = useRef(doc);
+  const [spacePreview, setSpacePreview] = useState<{
+    doc: Worksheet;
+    positions: Position[];
+    boxes: RegionBox[];
+    overlaps: number;
+    orderChanged: boolean;
+  } | null>(null);
+  useLayoutEffect(() => {
+    currentDoc.current = doc;
+    setSpacePreview(null);
+  }, [doc]);
   const pages = useMemo(() => projectPages(doc), [doc]);
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
@@ -269,6 +305,8 @@ export function App() {
     setFree(true);
     setFreeZoom(1);
     setHand(false);
+    setGuides([]);
+    setSpacePreview(null);
     dispatch({ type: "reset", doc: next });
     saved.current = next;
     path.current = location;
@@ -404,6 +442,111 @@ export function App() {
   ) {
     edit((d) => moveRegions(d, ids, { x: dx, y: dy }), group);
   }
+  async function measuredLayout(
+    action: (boxes: RegionBox[], snapshot: Worksheet) => void,
+  ) {
+    if (layoutBusy.current) return;
+    layoutBusy.current = true;
+    const snapshot = doc;
+    try {
+      // Measure the same region renderer at scale 1, including offscreen regions.
+      // This avoids estimates for wrapped text, MathLive and overflowing formulae.
+      flushSync(() => setMeasureDoc(snapshot));
+      await document.fonts.ready;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      if (currentDoc.current !== snapshot) {
+        setNotice(
+          "A memória mudou durante a medição. Execute o comando novamente.",
+        );
+        return;
+      }
+      const elements = new Map(
+        Array.from(
+          measurement.current!.querySelectorAll<HTMLElement>("[data-region]"),
+        ).map((el) => [el.dataset.region!, el]),
+      );
+      const boxes = snapshot.blocks.map((b) => {
+        const el = elements.get(b.id)!;
+        const rect = el.getBoundingClientRect();
+        return {
+          id: b.id,
+          x: b.x,
+          y: b.y,
+          width: Math.max(rect.width, el.scrollWidth),
+          height: Math.max(rect.height, el.scrollHeight),
+        };
+      });
+      action(boxes, snapshot);
+    } catch (e) {
+      setNotice(problem(e));
+    } finally {
+      setMeasureDoc(null);
+      layoutBusy.current = false;
+    }
+  }
+  function applyLayout(plan: LayoutResult) {
+    if (plan.error) {
+      setNotice(plan.error);
+      return;
+    }
+    const positions = plan.positions!;
+    setSpacePreview(null);
+    edit((d) => applyPositions(d, positions));
+  }
+  function organize(mode: Alignment | Axis | Guide, distribute = false) {
+    void measuredLayout((boxes) => {
+      const selected = boxes.filter((b) => liveSelection.includes(b.id));
+      applyLayout(
+        typeof mode === "object"
+          ? alignToGuide(selected, mode)
+          : distribute
+            ? distributeRegions(selected, mode as Axis)
+            : alignRegions(selected, mode as Alignment),
+      );
+    });
+  }
+  function changeSpace(remove: boolean) {
+    const amount = Number(spaceAmount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setNotice("Informe uma quantidade de espaço maior que zero.");
+      return;
+    }
+    void measuredLayout((boxes, snapshot) => {
+      const plan = verticalSpace(
+        snapshot,
+        boxes,
+        spaceLine,
+        remove ? -amount : amount,
+      );
+      if (plan.error) {
+        setNotice(plan.error);
+        return;
+      }
+      if (!remove) {
+        applyLayout(plan);
+        return;
+      }
+      const positions = plan.positions!;
+      const moved = new Map(positions.map((p) => [p.id, p]));
+      setSpacePreview({
+        doc: snapshot,
+        positions,
+        boxes: boxes
+          .filter((b) => moved.has(b.id))
+          .map((b) => ({ ...b, ...moved.get(b.id)! })),
+        overlaps: plan.overlaps ?? 0,
+        orderChanged: plan.orderChanged ?? false,
+      });
+    });
+  }
+  function addGuide(axis: Axis) {
+    const point = mark ??
+      selected ??
+      canvas.current?.insertionPoint() ?? { x: 0, y: page.startY };
+    setGuides((g) => [...g, { id: uid(), axis, position: point[axis] }]);
+  }
   function openEditor(id: string) {
     const b = viewBlocks.find((v) => v.id === id);
     if (!b) return;
@@ -526,6 +669,7 @@ export function App() {
         setEditor("");
         setMark(null);
         setSelection("");
+        setSpacePreview(null);
         dispatch({ type: "end" });
         arrowGesture.current = null;
         return;
@@ -708,6 +852,14 @@ export function App() {
   };
   const regionActions: RegionProps = {
     results,
+    guides,
+    rulers,
+    rulerUnit,
+    spaceLine: layoutOpen ? spaceLine : undefined,
+    layoutPreview: spacePreview?.boxes,
+    onGuideChange: (id, position) =>
+      setGuides((g) => g.map((v) => (v.id === id ? { ...v, position } : v))),
+    onGuideRemove: (id) => setGuides((g) => g.filter((v) => v.id !== id)),
     selected: selection,
     selection: liveSelection,
     selectionBlocks: blocks,
@@ -981,6 +1133,17 @@ export function App() {
                 </span>
               )}
             </div>
+            <button
+              aria-label="Organizar regiões"
+              aria-expanded={layoutOpen}
+              className={layoutOpen ? "active" : ""}
+              onClick={() => {
+                setLayoutOpen((v) => !v);
+                setSpacePreview(null);
+              }}
+            >
+              Organizar
+            </button>
             <div
               className="view-tools"
               role="group"
@@ -1105,6 +1268,83 @@ export function App() {
               )}
             </div>
           </div>
+          {layoutOpen && (
+            <LayoutTools
+              count={liveSelection.length}
+              busy={!!measureDoc}
+              unit={rulerUnit}
+              rulers={rulers}
+              guides={guides}
+              line={spaceLine}
+              amount={spaceAmount}
+              mark={mark}
+              onUnit={setRulerUnit}
+              onRulers={setRulers}
+              onAlign={(mode) => organize(mode)}
+              onDistribute={(axis) => organize(axis, true)}
+              onAddGuide={addGuide}
+              onClearGuides={() => setGuides([])}
+              onAlignGuide={(axis) => {
+                const g = [...guides].reverse().find((g) => g.axis === axis);
+                if (g) organize(g);
+              }}
+              onLine={(value) => {
+                setSpaceLine(value);
+                setSpacePreview(null);
+              }}
+              onAmount={(value) => {
+                setSpaceAmount(value);
+                setSpacePreview(null);
+              }}
+              onSpace={changeSpace}
+              onClose={() => {
+                setLayoutOpen(false);
+                setSpacePreview(null);
+              }}
+            />
+          )}
+          {spacePreview && (
+            <section
+              className="space-preview"
+              aria-label="Prévia da retirada de espaço"
+            >
+              <strong>Prévia da retirada de espaço</strong>
+              <p>
+                {spacePreview.positions.length} região(ões) serão deslocadas.{" "}
+                {spacePreview.overlaps
+                  ? `${spacePreview.overlaps} sobreposição(ões) entre regiões movidas e fixas.`
+                  : "Nenhuma sobreposição entre regiões movidas e fixas."}{" "}
+                {spacePreview.orderChanged
+                  ? "A ordem de cálculo será alterada."
+                  : "A ordem de cálculo será mantida."}
+              </p>
+              <details>
+                <summary>Conferir posições</summary>
+                <ul>
+                  {spacePreview.positions.map((p) => (
+                    <li key={p.id}>
+                      {doc.blocks.find((b) => b.id === p.id)?.label || p.id}: Y{" "}
+                      {doc.blocks.find((b) => b.id === p.id)?.y} → {p.y} px
+                    </li>
+                  ))}
+                </ul>
+              </details>
+              <div className="layout-buttons">
+                <button
+                  onClick={() => {
+                    if (spacePreview.doc === currentDoc.current)
+                      applyLayout({ positions: spacePreview.positions });
+                    else setSpacePreview(null);
+                  }}
+                >
+                  Aplicar retirada
+                </button>
+                <button onClick={() => setSpacePreview(null)}>
+                  Cancelar retirada
+                </button>
+              </div>
+            </section>
+          )}
           {free ? (
             <FreeCanvas
               key={session.current}
@@ -1347,6 +1587,21 @@ export function App() {
               </>
             )}
           </section>
+        </div>
+      )}
+      {measureDoc && (
+        <div
+          className="layout-measure"
+          aria-hidden="true"
+          inert
+          ref={measurement}
+        >
+          <RegionLayer
+            className="measurement-regions"
+            origin={{ x: 0, y: 0 }}
+            blocks={measureDoc.blocks}
+            results={results}
+          />
         </div>
       )}
       {printing && (

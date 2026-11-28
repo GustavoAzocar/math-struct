@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import {
   blockHeight,
+  BODY_WIDTH,
+  BODY_HEIGHT,
   clamp,
   type Worksheet,
   type Sheet,
@@ -22,6 +24,9 @@ import {
   type Equation,
   type Point,
 } from "../core/model";
+import { LayoutOverlay } from "./LayoutOverlay";
+import type { Guide, RegionBox, RulerUnit } from "./layout";
+import type { Bounds } from "./viewport";
 import { groupDelta, intersects } from "./selection";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
@@ -34,6 +39,14 @@ export interface RegionProps {
   selection?: readonly string[];
   selectionBlocks?: readonly Block[];
   onSelection?: (ids: string[]) => void;
+  guides?: readonly Guide[];
+  rulerUnit?: RulerUnit;
+  rulers?: boolean;
+  layoutViewport?: Bounds;
+  spaceLine?: number;
+  layoutPreview?: readonly RegionBox[];
+  onGuideChange?: (id: string, position: number) => void;
+  onGuideRemove?: (id: string) => void;
   onMoveGroup?: (ids: readonly string[], dx: number, dy: number) => void;
   scale?: number;
   mark?: Point | null;
@@ -107,6 +120,14 @@ export function RegionLayer({
   selection = selected ? [selected] : [],
   selectionBlocks = blocks,
   onSelection,
+  guides = [],
+  rulerUnit = "px",
+  rulers = false,
+  layoutViewport,
+  spaceLine,
+  layoutPreview,
+  onGuideChange,
+  onGuideRemove,
   onMoveGroup,
   grid,
   scale = 1,
@@ -455,6 +476,22 @@ export function RegionLayer({
         if (e.target === e.currentTarget) onInsert?.(insertionPoint(e));
       }}
     >
+      {layoutViewport && (
+        <LayoutOverlay
+          origin={origin}
+          viewport={layoutViewport}
+          factor={factor}
+          scale={scale}
+          unit={rulerUnit}
+          rulers={rulers}
+          guides={guides}
+          line={spaceLine}
+          preview={layoutPreview}
+          point={point}
+          onGuideChange={onGuideChange}
+          onGuideRemove={onGuideRemove}
+        />
+      )}
       {marquee && (
         <div
           className="selection-marquee"
@@ -657,6 +694,12 @@ export function Paper({ doc, page, index, ...actions }: Props) {
         {...actions}
         className="page-body"
         origin={{ x: 0, y: page.startY }}
+        layoutViewport={{
+          left: 0,
+          top: page.startY,
+          right: BODY_WIDTH,
+          bottom: page.startY + BODY_HEIGHT,
+        }}
         blocks={page.blocks}
       />
       <footer className="sheet-footer">
