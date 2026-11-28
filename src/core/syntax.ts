@@ -1,6 +1,6 @@
 import math, { type MathNode } from "mathjs/lib/browser/math.js";
 
-export const identifier = /^[\p{L}][\p{L}\p{N}_]*$/u;
+export const identifier = /^[\p{L}][\p{L}\p{N}\p{M}_]*$/u;
 const units = new Set(
   "mm cm dm m km in ft mm2 cm2 m2 mm3 cm3 m3 kg g mg N kN MN kgf tf Pa kPa MPa GPa psi s ms min h Hz rad deg K A V W kW J kJ L l mL".split(
     " ",
@@ -83,11 +83,10 @@ export const greekNames = new Map(
 const greekInput = new Map(
   [...greekNames].map(([name, glyph]) => [glyph, name]),
 );
-function canonicalNames(source: string) {
-  return source.replace(
-    /\p{Script=Greek}/gu,
-    (glyph) => greekInput.get(glyph) ?? glyph,
-  );
+export function canonicalNames(source: string) {
+  return source
+    .normalize("NFC")
+    .replace(/\p{Script=Greek}/gu, (glyph) => greekInput.get(glyph) ?? glyph);
 }
 export function prettyName(name: string) {
   const [base, ...suffix] = name.split("_");
@@ -117,15 +116,39 @@ function parsed(source: string) {
   if (cached) return cached;
   const tagged = norm
     .replace(/(?<![=!<>:])=(?!=)/g, "==")
-    .replace(/@([\p{L}][\p{L}\d]*)/gu, "u__$1")
+    .replace(
+      /([@$])([\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
+      (_, role: string, name: string) => (role === "@" ? "u__" : "v__") + name,
+    )
     .replace(
       quantitySuffix,
       (_, n: string, suffix: string) =>
         n + " " + suffix.replace(namesOfUnits, (name) => "u__" + name),
     );
+  // math.js accepts only part of Unicode's identifier repertoire. Token aliases
+  // let the worksheet own its naming rules without exposing parser internals.
+  const aliases = new Map<string, string>();
+  const input = tagged.replace(
+    /(?<![\p{L}\p{N}\p{M}_])[\p{L}][\p{L}\p{N}\p{M}_]*/gu,
+    (name) => {
+      if (/^[A-Za-z][A-Za-z0-9_]*$/.test(name)) return name;
+      let alias = "unicode__" + aliases.size;
+      while (tagged.includes(alias) || aliases.has(alias)) alias += "x";
+      aliases.set(alias, name);
+      return alias;
+    },
+  );
   let node: MathNode;
   try {
-    node = math.parse(tagged);
+    node = math.parse(input);
+    function restore(n: MathNode) {
+      if (n.name && aliases.has(n.name)) n.name = aliases.get(n.name)!;
+      if (typeof n.fn === "object" && aliases.has(n.fn.name))
+        n.fn.name = aliases.get(n.fn.name)!;
+      n.args?.forEach(restore);
+      if (n.content) restore(n.content);
+    }
+    restore(node);
   } catch {
     throw new Error("Expressão incompleta ou com sintaxe inválida.");
   }
@@ -137,6 +160,14 @@ function parsed(source: string) {
 export function tree(source: string) {
   return parsed(source).node;
 }
+export function reservedName(name: string) {
+  return (
+    name.startsWith("u__") ||
+    name.startsWith("v__") ||
+    constants.has(name) ||
+    builtins.has(name)
+  );
+}
 export function statement(source: string) {
   const raw = canonicalNames(source)
     .trim()
@@ -146,13 +177,8 @@ export function statement(source: string) {
   const at = clean.indexOf(":=");
   if (at < 0) return { name: "", params: null, evaluate, body: clean };
   const lhs = clean.slice(0, at).trim();
-  const match = /^([\p{L}][\p{L}\p{N}_]*)(?:\(([^()]*)\))?$/u.exec(lhs);
-  if (
-    !match ||
-    match[1].startsWith("u__") ||
-    constants.has(match[1]) ||
-    builtins.has(match[1])
-  )
+  const match = /^([\p{L}][\p{L}\p{N}\p{M}_]*)(?:\(([^()]*)\))?$/u.exec(lhs);
+  if (!match || reservedName(match[1]))
     throw new Error(
       "Use um nome de variável ou uma função, como M(x), antes de :=.",
     );
@@ -162,7 +188,7 @@ export function statement(source: string) {
     params &&
     (!params.length ||
       params.length > 6 ||
-      params.some((p) => !identifier.test(p) || p.startsWith("u__")) ||
+      params.some((p) => !identifier.test(p) || reservedName(p)) ||
       new Set(params).size !== params.length)
   )
     throw new Error("Confira os argumentos da função.");
@@ -179,10 +205,12 @@ const binaryRanks = new Map([
 export function operatorRank(op: string, arity: number) {
   return arity === 1 ? 4 : binaryRanks.get(op)!;
 }
-type Syntax =
+export type Syntax =
   | { n: number }
   | { symbol: string }
   | { unit: string }
+  | { variable: string }
+  | { constant: string }
   | { op: string; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
@@ -197,7 +225,11 @@ function expression(node: MathNode, depth = 0): Syntax {
   if (node.type === "SymbolNode" && node.name && identifier.test(node.name))
     return node.name!.startsWith("u__")
       ? { unit: node.name!.slice(3) }
-      : { symbol: node.name! };
+      : node.name.startsWith("v__")
+        ? { variable: node.name.slice(3) }
+        : constants.has(node.name)
+          ? { constant: node.name }
+          : { symbol: node.name! };
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
   if (node.type === "OperatorNode" && binaryRanks.has(node.op!))
     return { op: node.op!, args };
@@ -236,6 +268,8 @@ function linearExpression(node: Syntax, parent = 0): string {
   if ("n" in node) return String(node.n);
   if ("symbol" in node) return node.symbol;
   if ("unit" in node) return "@" + node.unit;
+  if ("variable" in node) return "$" + node.variable;
+  if ("constant" in node) return node.constant;
   if ("call" in node)
     return (
       node.call +
@@ -275,4 +309,61 @@ export function canonicalLinear(source: string) {
     linearExpression(syntax.expression) +
     (syntax.evaluate ? " =" : "")
   );
+}
+
+export interface SymbolToken {
+  name: string;
+  start: number;
+  end: number;
+  prefix: string;
+  call: boolean;
+  literalUnit: boolean;
+}
+// Offsets refer to the original UTF-16 source, so role changes replace one token.
+export function symbolTokens(source: string): SymbolToken[] {
+  const assignment = /:=?/.exec(source);
+  const offset = assignment ? assignment.index + assignment[0].length : 0;
+  const body = source.slice(offset);
+  const quantities = [...body.matchAll(quantitySuffix)].map((m) => ({
+    start: m.index!,
+    end: m.index! + m[0].length,
+  }));
+  return [
+    ...body.matchAll(
+      /(?<![\p{L}\p{N}\p{M}_])([@$]?)([\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
+    ),
+  ].map((m) => ({
+    name: canonicalNames(m[2]),
+    prefix: m[1],
+    start: offset + m.index!,
+    end: offset + m.index! + m[0].length,
+    literalUnit: quantities.some(
+      (q) => m.index! >= q.start && m.index! < q.end,
+    ),
+    call: body
+      .slice(m.index! + m[0].length)
+      .trimStart()
+      .startsWith("("),
+  }));
+}
+export function setTokenRole(
+  source: string,
+  token: SymbolToken,
+  role: "auto" | "variable" | "unit" | "constant",
+) {
+  if (token.call)
+    throw new Error("O nome de uma chamada identifica uma função.");
+  if (role === "unit" && !isUnitName(token.name))
+    throw new Error("Unidade desconhecida: " + token.name);
+  if (role === "constant" && !constants.has(token.name))
+    throw new Error("Constante desconhecida: " + token.name);
+  if (role === "variable" && reservedName(token.name))
+    throw new Error("Este nome é reservado.");
+  const next =
+    source.slice(0, token.start) +
+    (role === "unit" ? "@" : role === "variable" ? "$" : "") +
+    token.name +
+    source.slice(token.end);
+  if (next.length > 1200) throw new Error("A equação excede 1200 caracteres.");
+  return next;
 }

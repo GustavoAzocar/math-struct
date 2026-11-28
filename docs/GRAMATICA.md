@@ -45,6 +45,32 @@ Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notaç�
 
 O inspetor permite escolher **Multiplicação na folha → Com ponto** ou **Sem sinal** por equação. Na impressão vale a mesma escolha. O editor usa o ponto entre fatores para tornar a expressão editável inequívoca. A escolha de apresentação e a precisão do resultado preservam a árvore e o valor usado nas contas seguintes.
 
+## Consultar e escolher o papel de um símbolo
+
+O inspetor lista **Símbolos da expressão**, com o papel de cada nome e acesso à definição efetivamente usada. Distingue variável, parâmetro local, função da memória, função nativa, unidade, constante e nome ainda indisponível. Uma função conserva as origens capturadas no ponto de sua definição; se duas versões de um nome participam do resultado, ambas aparecem na consulta.
+
+No editor, abra **Papéis dos símbolos**, escolha uma **Ocorrência na expressão** e seu **Papel do símbolo**. A escolha substitui somente aquele nome, nas notações visual e linear. Os indicadores são textuais e também estão disponíveis na descrição acessível da fórmula.
+
+| Forma | Significado |
+|---|---|
+| `m` | Automático: procura parâmetro/definição em escopo, depois constante e depois unidade conhecida. |
+| `$m` | Exige variável ou parâmetro; nunca recorre à unidade metro. |
+| `@m` | Exige a unidade metro, mesmo com uma variável `m` definida. |
+| `6 m` | Grandeza literal: o sufixo conhecido fixa a unidade, assim como `6*@m`. |
+| `pi`, `π`, `e` | Constantes reservadas. O inspetor mostra também seu valor. |
+
+Com `m := 3`, `2*m` e `2*$m` valem 6, e `6*@m` vale 6 m. Se uma definição de `m` existe somente abaixo, `2*m` indica o uso antecipado e permite navegar até essa definição; não usa a unidade no lugar da variável. `6*@m` continua válido. Sem nenhuma definição, `2*m` pode usar metro; `$m` torna a exigência de variável explícita. Uma redefinição inválida também impede o uso silencioso do valor anterior.
+
+### Identidade e apresentação
+
+Os nomes começam por uma letra Unicode e continuam com letras, marcas combinantes, números ou `_`. São normalizados em NFC; por exemplo, `café` e sua escrita com acento combinante identificam a mesma variável. As equivalências gregas publicadas acima permanecem válidas. `σ_sd`, `ação`, `力` e funções com parâmetros Unicode são aceitos. Os subscritos de `M_max` e `M_2` são parte literal do nome, não operações de indexação.
+
+Maiúsculas e minúsculas distinguem nomes: `F := 2`, `f := 3` e `F+f` produzem 5, com origens separadas. `pi`/`π`, `e` e os nomes das funções nativas são reservados para definições e parâmetros; `u__` e `v__` são prefixos internos reservados. Unidades diferenciam maiúsculas e minúsculas: `N` é newton; `L` e `l` são nomes aceitos para litro. Estes nomes de unidade podem ser usados como variáveis, com `@` para desambiguar a unidade.
+
+Em **Apresentação matemática**, no inspetor, escolha fonte serifada/sem serifa, tamanho, cor e negrito por equação. As opções ficam no arquivo e na impressão, separadas de `source` e da árvore matemática. Alterar fonte ou estilo de um nome no editor também conserva sua identidade. Na notação editável, unidades e variáveis explícitas levam metadados sem depender de cor ou fonte. A conversão pública de LaTeX anterior continua aceitando unidades em `\mathrm`; no editor atual, o papel é controlado pela sintaxe e pelos metadados.
+
+Um [exemplo de variáveis, unidades, constantes e apresentação](../examples/simbolos.mathstruct) pode ser aberto diretamente no aplicativo.
+
 ## Retomar uma expressão incompleta
 
 Ao aplicar uma fórmula incompleta ou uma construção ainda sem representação, o editor indica o problema e oferece **Guardar rascunho**. Use essa ação e salve a memória. Ao reabrir, um duplo clique recupera a entrada linear original ou a estrutura do MathLive, inclusive o espaço vazio de uma fração. Complete a expressão e pressione **Enter** para recalcular. As regiões independentes continuam disponíveis durante a correção.

@@ -648,7 +648,7 @@ button.primary:hover:not(:disabled) {
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
-  font-size: 19px;
+  font-size: var(--math-size, 19px);
   line-height: 1.4;
   min-height: 32px;
 }
@@ -1056,7 +1056,7 @@ kbd {
   border: 0;
   background: transparent;
   min-height: 36px;
-  font-size: 20px;
+  font-size: var(--math-size, 20px);
   --selection-background-color: #d9d2f2;
 }
 .math-symbols {
@@ -1332,6 +1332,19 @@ kbd {
 .layout-guide.horizontal::before { content: ""; position: absolute; top: 3px; left: 0; width: 100%; border-top: 1px dashed #149ab0; }
 /* Keep canvas adornments above regions but below mobile navigation panels. */
 .stage { isolation: isolate; }
+
+.symbol-tools { margin-top:8px; padding:6px; border-top:1px solid var(--line); font:11px "Inter Variable",sans-serif; color:var(--muted); }
+.symbol-tools p { margin:6px 0; line-height:1.4; }
+.symbol-tools label { display:flex; flex-direction:column; gap:3px; margin:6px 0; }
+.symbol-tools select { width:100%; min-width:0; padding:4px; border:1px solid var(--line); border-radius:4px; background:white; color:var(--ink); }
+.symbol-tools small { display:block; line-height:1.4; }
+.symbol-meanings { list-style:none; padding:0; margin:8px 0; font:11px "Inter Variable",sans-serif; }
+.symbol-meanings li { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:5px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.symbol-meanings button { margin-left:auto; padding:3px; font-size:10px; color:#615096; }
+.symbol-meanings small { display:block; width:100%; color:var(--muted); }
+.symbol-inspection, .math-appearance { margin:12px 0; }
+.symbol-inspection h3 { font-size:11px; color:var(--muted); }
+.math-appearance summary { font-size:11px; margin-bottom:8px; }
 
 /* Print projections keep the logical region coordinates shared by all views. */
 .print-settings { background: #fafaff; border-bottom: 1px solid var(--line); padding: 12px 16px; max-height: 45vh; overflow: auto; }

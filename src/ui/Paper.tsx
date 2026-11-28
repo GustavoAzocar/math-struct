@@ -25,6 +25,7 @@ import {
   type Equation,
   type Point,
 } from "../core/model";
+import { symbolDescription } from "./SymbolTools";
 import type { PrintTile } from "../core/printPlan";
 import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
@@ -41,6 +42,7 @@ import {
 } from "./InlineEditor";
 
 export interface RegionProps {
+  symbolDocument?: Worksheet;
   results: Map<string, Result>;
   grid?: boolean;
   selected?: string;
@@ -97,11 +99,16 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           b.source.length > 75 ? "formula-line long-formula" : "formula-line"
         }
         role="math"
+        aria-description={r?.symbols.map(symbolDescription).join("; ")}
         aria-label={
           b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
         }
       >
-        {r?.latex ? <MathView latex={r.latex} /> : <code>{b.source}</code>}
+        {r?.latex ? (
+          <MathView latex={r.latex} appearance={b.appearance} />
+        ) : (
+          <code>{b.source}</code>
+        )}
         {r?.display && !compact && (
           <>
             <span className="equals">=</span>
@@ -153,6 +160,7 @@ export function RegionLayer({
   onMark,
   onInsert,
   onJump,
+  symbolDocument,
 }: RegionProps & {
   className: string;
   projected?: boolean;
@@ -553,6 +561,9 @@ export function RegionLayer({
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
             className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
+              ...(b.kind === "equation" && b.appearance?.size
+                ? { "--math-size": b.appearance.size + "px" }
+                : {}),
               left: (b.x - origin.x) * factor,
               top: (b.y - origin.y) * factor,
               width: overview ? Math.max(6, b.w * factor) : b.w,
@@ -688,6 +699,8 @@ export function RegionLayer({
                         {...active}
                         source={b.source}
                         sourceFormat={b.sourceFormat}
+                        symbolDocument={symbolDocument}
+                        appearance={b.appearance}
                       />
                     ) : (
                       <EqView b={b} r={r} />

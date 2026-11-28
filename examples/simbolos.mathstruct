@@ -1,0 +1,150 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 2,
+  "documentId": "exemplo-papeis-dos-simbolos",
+  "title": "Variáveis, unidades e constantes",
+  "blocks": [
+    {
+      "id": "simbolo-0",
+      "kind": "equation",
+      "x": 40,
+      "y": 30,
+      "w": 450,
+      "label": "Variável m",
+      "source": "m := 3",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-1",
+      "kind": "equation",
+      "x": 40,
+      "y": 130,
+      "w": 450,
+      "label": "Uso automático",
+      "source": "2*m",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-2",
+      "kind": "equation",
+      "x": 40,
+      "y": 230,
+      "w": 450,
+      "label": "Metro explícito",
+      "source": "6*@m",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-3",
+      "kind": "equation",
+      "x": 40,
+      "y": 330,
+      "w": 450,
+      "label": "Variável explícita",
+      "source": "2*$m",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-4",
+      "kind": "equation",
+      "x": 40,
+      "y": 430,
+      "w": 450,
+      "label": "Variável N",
+      "source": "N := 2",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-5",
+      "kind": "equation",
+      "x": 40,
+      "y": 530,
+      "w": 450,
+      "label": "Variável L",
+      "source": "L := 3",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-6",
+      "kind": "equation",
+      "x": 40,
+      "y": 630,
+      "w": 450,
+      "label": "Variáveis e constante",
+      "source": "N + L + pi",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-7",
+      "kind": "equation",
+      "x": 40,
+      "y": 1153,
+      "w": 450,
+      "label": "F maiúsculo",
+      "source": "F := 2",
+      "unit": "",
+      "precision": 10,
+      "substitution": false,
+      "appearance": {
+        "font": "sans-serif",
+        "size": 24,
+        "color": "#6750a4",
+        "bold": true
+      }
+    },
+    {
+      "id": "simbolo-8",
+      "kind": "equation",
+      "x": 40,
+      "y": 1253,
+      "w": 450,
+      "label": "f minúsculo",
+      "source": "f := 3",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    },
+    {
+      "id": "simbolo-9",
+      "kind": "equation",
+      "x": 40,
+      "y": 1353,
+      "w": 450,
+      "label": "Soma dos nomes",
+      "source": "F + f",
+      "unit": "",
+      "precision": 10,
+      "substitution": false
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [
+      {
+        "id": "nomes",
+        "name": "Nomes e papéis",
+        "startY": 0
+      },
+      {
+        "id": "estilo",
+        "name": "Identidade e apresentação",
+        "startY": 1123
+      }
+    ]
+  }
+}

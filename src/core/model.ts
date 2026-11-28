@@ -20,7 +20,14 @@ interface Base {
   w: number;
   label: string;
 }
+export interface MathAppearance {
+  font?: "serif" | "sans-serif";
+  size?: number;
+  color?: string;
+  bold?: boolean;
+}
 export interface Equation extends Base {
+  appearance?: MathAppearance;
   kind: "equation";
   source: string;
   sourceFormat?: "latex";
