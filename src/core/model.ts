@@ -2,6 +2,9 @@ export const PAGE_WIDTH = 794;
 export const PAGE_HEIGHT = 1123;
 export const BODY_WIDTH = 682;
 export const BODY_HEIGHT = 902;
+export const FORMAT_VERSION = 2;
+export const MAX_PAGES = 60;
+export const MAX_BLOCKS = 650;
 export type BlockKind = "equation" | "text" | "plot" | "image" | "summary";
 
 interface Base {
@@ -42,30 +45,90 @@ export interface Summary extends Base {
   target: string;
 }
 export type Block = Equation | Note | Plot | Figure | Summary;
-export interface Sheet {
+export interface PageBreak {
   id: string;
   name: string;
+  startY: number;
+}
+// The paged editor projects document coordinates into these temporary bands.
+export interface Sheet extends PageBreak {
+  endY: number;
   blocks: Block[];
 }
 export interface Worksheet {
   format: "openstruct.mathstruct";
-  version: 1;
+  version: typeof FORMAT_VERSION;
   title: string;
-  pages: Sheet[];
+  blocks: Block[];
+  print: {
+    paper: "A4";
+    orientation: "portrait";
+    breaks: PageBreak[];
+  };
 }
 export const uid = () => crypto.randomUUID();
 export function blank(): Worksheet {
   return {
     format: "openstruct.mathstruct",
-    version: 1,
+    version: FORMAT_VERSION,
     title: "Sem título",
-    pages: [{ id: uid(), name: "Memória de cálculo", blocks: [] }],
+    blocks: [],
+    print: {
+      paper: "A4",
+      orientation: "portrait",
+      breaks: [{ id: uid(), name: "Memória de cálculo", startY: 0 }],
+    },
   };
 }
-export function ordered(page: Sheet) {
-  return [...page.blocks].sort(
+export function ordered(blocks: Block[]) {
+  return [...blocks].sort(
     (a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id, "en"),
   );
+}
+export function validPageStarts(breaks: PageBreak[]) {
+  return (
+    breaks[0]?.startY === 0 &&
+    breaks.every(
+      (p, i) =>
+        Number.isFinite(p.startY) &&
+        p.startY <= Number.MAX_SAFE_INTEGER &&
+        (i === 0 || p.startY > breaks[i - 1].startY),
+    )
+  );
+}
+export function pageIndexAt(breaks: PageBreak[], y: number) {
+  const next = breaks.findIndex((p) => p.startY > y);
+  return next < 0 ? breaks.length - 1 : Math.max(0, next - 1);
+}
+export function projectPages(doc: Worksheet): Sheet[] {
+  const { breaks } = doc.print;
+  const pages: Sheet[] = breaks.map((p, i) => ({
+    ...p,
+    endY: breaks[i + 1]?.startY ?? p.startY + PAGE_HEIGHT,
+    blocks: [],
+  }));
+  const last = pages.at(-1)!;
+  for (const b of doc.blocks) {
+    const page = pages[pageIndexAt(breaks, b.y)];
+    page.blocks.push(b);
+    if (page === last) page.endY = Math.max(page.endY, b.y + blockHeight(b));
+  }
+  return pages;
+}
+// Reordering or removing an entire page moves its band, including off-paper content.
+export function arrangePages(doc: Worksheet, pages: Sheet[]): Worksheet {
+  const breaks: PageBreak[] = [];
+  const blocks: Block[] = [];
+  let startY = 0;
+  for (const page of pages) {
+    breaks.push({ id: page.id, name: page.name, startY });
+    for (const b of page.blocks)
+      blocks.push(
+        startY === page.startY ? b : { ...b, y: startY + (b.y - page.startY) },
+      );
+    startY += page.endY - page.startY;
+  }
+  return { ...doc, blocks, print: { ...doc.print, breaks } };
 }
 export const clamp = (v: number, min: number, max: number) =>
   Math.min(max, Math.max(min, v));
@@ -103,15 +166,14 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
   const w = widths[kind];
   const base = {
     id: uid(),
-    x: clamp(x, 0, BODY_WIDTH - w),
-    y: 0,
+    x: clamp(x, 0, Number.MAX_SAFE_INTEGER),
+    y: clamp(y, 0, Number.MAX_SAFE_INTEGER),
     w,
     label: "",
   };
-  let b: Block;
   switch (kind) {
     case "equation":
-      b = {
+      return {
         ...base,
         kind,
         source: "",
@@ -119,12 +181,10 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
         precision: 4,
         substitution: false,
       };
-      break;
     case "text":
-      b = { ...base, kind, text: "Novo texto", style: "body" };
-      break;
+      return { ...base, kind, text: "Novo texto", style: "body" };
     case "plot":
-      b = {
+      return {
         ...base,
         kind,
         label: "Gráfico XY",
@@ -135,25 +195,29 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
         xUnit: "",
         yUnit: "",
       };
-      break;
     case "image":
-      b = { ...base, kind, src: "", height: 120 };
-      break;
+      return { ...base, kind, src: "", height: 120 };
     case "summary":
-      b = { ...base, kind, target: "" };
-      break;
+      return { ...base, kind, target: "" };
   }
-  b.y = clamp(y, 0, BODY_HEIGHT - blockHeight(b));
-  return b;
 }
-export function placeBlock(page: Sheet, block: Block): Block {
+export function placeBlock(page: Sheet, block: Block): Block | undefined {
   const candidates = [
-    0,
-    ...ordered(page).map((b) => Math.ceil((b.y + blockHeight(b) + 12) / 8) * 8),
+    page.startY,
+    ...ordered(page.blocks).map(
+      (b) =>
+        page.startY +
+        Math.ceil((b.y - page.startY + blockHeight(b) + 12) / 8) * 8,
+    ),
   ];
   const y = candidates.find(
     (y) =>
-      y + blockHeight(block) <= BODY_HEIGHT &&
+      y + blockHeight(block) <=
+        Math.min(
+          page.endY,
+          page.startY + BODY_HEIGHT,
+          Number.MAX_SAFE_INTEGER,
+        ) &&
       page.blocks.every(
         (b) =>
           b.x + b.w <= block.x ||
@@ -162,8 +226,5 @@ export function placeBlock(page: Sheet, block: Block): Block {
           y + blockHeight(block) <= b.y - 6,
       ),
   );
-  return {
-    ...block,
-    y: y ?? clamp(block.y, 0, BODY_HEIGHT - blockHeight(block)),
-  };
+  return y === undefined ? undefined : { ...block, y };
 }

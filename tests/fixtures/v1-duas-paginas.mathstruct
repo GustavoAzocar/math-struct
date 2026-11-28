@@ -1,0 +1,33 @@
+{
+  "format": "openstruct.mathstruct",
+  "version": 1,
+  "title": "Ensaio de força",
+  "pages": [
+    {
+      "id": "dados",
+      "name": "Dados de entrada",
+      "blocks": [
+        {
+          "id": "forca", "kind": "equation", "label": "Força medida",
+          "x": 32.5, "y": 800.25, "w": 300,
+          "source": "F := 12 kN", "unit": "kN", "precision": 4, "substitution": false
+        }
+      ]
+    },
+    {
+      "id": "conferencia",
+      "name": "Conferência",
+      "blocks": [
+        {
+          "id": "vinculo", "kind": "summary", "label": "Força de origem",
+          "x": 40.5, "y": 120, "w": 350, "target": "forca"
+        },
+        {
+          "id": "dobro", "kind": "equation", "label": "Força em dobro",
+          "x": 24, "y": 0, "w": 310,
+          "source": "R := 2 * F", "unit": "kN", "precision": 4, "substitution": true
+        }
+      ]
+    }
+  ]
+}

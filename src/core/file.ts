@@ -1,5 +1,16 @@
 import { formulaSyntax } from "./syntax";
-import { BODY_HEIGHT, BODY_WIDTH, type Block, type Worksheet } from "./model";
+import {
+  BODY_HEIGHT,
+  BODY_WIDTH,
+  FORMAT_VERSION,
+  MAX_BLOCKS,
+  MAX_PAGES,
+  PAGE_HEIGHT,
+  validPageStarts,
+  type Block,
+  type PageBreak,
+  type Worksheet,
+} from "./model";
 
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const validImage = (s: string) =>
@@ -14,13 +25,134 @@ function str(v: unknown, limit = 1200) {
     throw new Error("Campo de texto inválido no arquivo.");
   return v;
 }
-function num(v: unknown, min: number, max: number) {
+function num(v: unknown, min: number, max = Number.MAX_SAFE_INTEGER) {
   if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max)
     throw new Error("Coordenada ou propriedade numérica inválida.");
   return v;
 }
+function uniqueId(v: unknown, ids: Set<string>) {
+  const id = str(v, 100);
+  if (!id || ids.has(id)) throw new Error("Identificador ausente ou repetido.");
+  ids.add(id);
+  return id;
+}
+
+function readBlock(
+  raw: unknown,
+  ids: Set<string>,
+  legacyStartY?: number,
+): Block {
+  const b = obj(raw);
+  const legacy = legacyStartY !== undefined;
+  const w = num(b.w, 90, legacy ? BODY_WIDTH : undefined);
+  const base = {
+    id: uniqueId(b.id, ids),
+    x: num(b.x, 0, legacy ? BODY_WIDTH - w + 0.01 : undefined),
+    y: num(b.y, 0, legacy ? BODY_HEIGHT : undefined) + (legacyStartY ?? 0),
+    w,
+    label: str(b.label, 180),
+  };
+  switch (b.kind) {
+    case "equation": {
+      if (typeof b.substitution !== "boolean" || !Number.isInteger(b.precision))
+        throw new Error("Opções de equação inválidas.");
+      return {
+        ...base,
+        kind: b.kind,
+        source: str(b.source),
+        unit: str(b.unit, 100),
+        precision: num(b.precision, 1, 12),
+        substitution: b.substitution,
+      };
+    }
+    case "text": {
+      if (b.style !== "body" && b.style !== "heading")
+        throw new Error("Estilo de texto inválido.");
+      return {
+        ...base,
+        kind: b.kind,
+        text: str(b.text, 4000),
+        style: b.style,
+      };
+    }
+    case "plot":
+      return {
+        ...base,
+        kind: b.kind,
+        expression: str(b.expression),
+        variable: str(b.variable, 64),
+        start: str(b.start),
+        end: str(b.end),
+        xUnit: str(b.xUnit, 100),
+        yUnit: str(b.yUnit, 100),
+      };
+    case "image": {
+      const src = str(b.src, 6 * 1024 * 1024);
+      if (
+        src &&
+        !["sketch:beam", "sketch:oscillator"].includes(src) &&
+        !validImage(src)
+      )
+        throw new Error("Imagem incorporada inválida.");
+      return { ...base, kind: b.kind, src, height: num(b.height, 35, 500) };
+    }
+    case "summary":
+      return { ...base, kind: b.kind, target: str(b.target, 100) };
+    default:
+      throw new Error("Tipo de região desconhecido.");
+  }
+}
+
+function readPages(raw: unknown): unknown[] {
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > MAX_PAGES)
+    throw new Error("Número de páginas inválido.");
+  return raw;
+}
+
+function readBlocks(raw: unknown, alreadyRead = 0): unknown[] {
+  if (!Array.isArray(raw) || alreadyRead + raw.length > MAX_BLOCKS)
+    throw new Error("Lista de regiões inválida ou superior a 650 regiões.");
+  return raw;
+}
+
+function migrateV1(d: Record<string, unknown>, ids: Set<string>) {
+  const blocks: Block[] = [];
+  const breaks = readPages(d.pages).map((raw, i): PageBreak => {
+    const page = obj(raw);
+    const id = uniqueId(page.id, ids);
+    const name = str(page.name, 140);
+    const startY = i * PAGE_HEIGHT;
+    for (const b of readBlocks(page.blocks, blocks.length))
+      blocks.push(readBlock(b, ids, startY));
+    return { id, name, startY };
+  });
+  return { blocks, breaks };
+}
+
+function readV2(d: Record<string, unknown>, ids: Set<string>) {
+  const print = obj(d.print);
+  if (print.paper !== "A4" || print.orientation !== "portrait")
+    throw new Error(
+      "Configuração de impressão incompatível. Use A4 em retrato.",
+    );
+  const breaks = readPages(print.breaks).map((raw): PageBreak => {
+    const page = obj(raw);
+    const startY = num(page.startY, 0);
+    return { id: uniqueId(page.id, ids), name: str(page.name, 140), startY };
+  });
+  if (!validPageStarts(breaks))
+    throw new Error(
+      "As quebras de impressão devem começar em zero e estar em ordem crescente.",
+    );
+  const blocks = readBlocks(d.blocks).map((b) => readBlock(b, ids));
+  return { blocks, breaks };
+}
+
 export function deserialize(input: string): Worksheet {
-  if (input.length > MAX_FILE_BYTES)
+  if (
+    input.length > MAX_FILE_BYTES ||
+    new TextEncoder().encode(input).length > MAX_FILE_BYTES
+  )
     throw new Error("O arquivo excede 16 MiB.");
   let data: unknown;
   try {
@@ -29,104 +161,33 @@ export function deserialize(input: string): Worksheet {
     throw new Error("O arquivo não contém JSON válido.");
   }
   const d = obj(data);
-  if (d.format !== "openstruct.mathstruct" || d.version !== 1)
-    throw new Error("Formato ou versão de MathStruct incompatível.");
-  if (!Array.isArray(d.pages) || d.pages.length < 1 || d.pages.length > 60)
-    throw new Error("Número de páginas inválido.");
-  const ids = new Set<string>();
-  function uniqueId(v: unknown) {
-    const id = str(v, 100);
-    if (!id || ids.has(id))
-      throw new Error("Identificador ausente ou repetido.");
-    ids.add(id);
-    return id;
+  if (d.format !== "openstruct.mathstruct")
+    throw new Error("Formato de arquivo incompatível com o MathStruct.");
+  if (d.version !== 1 && d.version !== FORMAT_VERSION) {
+    if (typeof d.version === "number" && d.version > FORMAT_VERSION)
+      throw new Error(
+        `Versão ${d.version} do arquivo incompatível. Atualize o MathStruct para abrir esta memória.`,
+      );
+    throw new Error("Versão do arquivo MathStruct inválida ou incompatível.");
   }
-  let total = 0;
-  const pages = d.pages.map((raw) => {
-    const p = obj(raw),
-      id = uniqueId(p.id);
-    if (!Array.isArray(p.blocks) || (total += p.blocks.length) > 650)
-      throw new Error("O documento excede o limite de 650 regiões.");
-    const blocks = p.blocks.map((raw): Block => {
-      const b = obj(raw),
-        w = num(b.w, 90, BODY_WIDTH);
-      const base = {
-        id: uniqueId(b.id),
-        x: num(b.x, 0, BODY_WIDTH - w + 0.01),
-        y: num(b.y, 0, BODY_HEIGHT),
-        w,
-        label: str(b.label, 180),
-      };
-      switch (b.kind) {
-        case "equation": {
-          if (
-            typeof b.substitution !== "boolean" ||
-            !Number.isInteger(b.precision)
-          )
-            throw new Error("Opções de equação inválidas.");
-          return {
-            ...base,
-            kind: b.kind,
-            source: str(b.source),
-            unit: str(b.unit, 100),
-            precision: num(b.precision, 1, 12),
-            substitution: b.substitution,
-          };
-        }
-        case "text": {
-          if (b.style !== "body" && b.style !== "heading")
-            throw new Error("Estilo de texto inválido.");
-          return {
-            ...base,
-            kind: b.kind,
-            text: str(b.text, 4000),
-            style: b.style,
-          };
-        }
-        case "plot":
-          return {
-            ...base,
-            kind: b.kind,
-            expression: str(b.expression),
-            variable: str(b.variable, 64),
-            start: str(b.start),
-            end: str(b.end),
-            xUnit: str(b.xUnit, 100),
-            yUnit: str(b.yUnit, 100),
-          };
-        case "image": {
-          const src = str(b.src, 6 * 1024 * 1024);
-          if (
-            src &&
-            !["sketch:beam", "sketch:oscillator"].includes(src) &&
-            !validImage(src)
-          )
-            throw new Error("Imagem incorporada inválida.");
-          return { ...base, kind: b.kind, src, height: num(b.height, 35, 500) };
-        }
-        case "summary":
-          return { ...base, kind: b.kind, target: str(b.target, 100) };
-        default:
-          throw new Error("Tipo de região desconhecido.");
-      }
-    });
-    return { id, name: str(p.name, 140), blocks };
-  });
+  const title = str(d.title, 140);
+  const ids = new Set<string>();
+  const { blocks, breaks } =
+    d.version === 1 ? migrateV1(d, ids) : readV2(d, ids);
   return {
     format: "openstruct.mathstruct",
-    version: 1,
-    title: str(d.title, 140),
-    pages,
+    version: FORMAT_VERSION,
+    title,
+    blocks,
+    print: { paper: "A4", orientation: "portrait", breaks },
   };
 }
+
 export function serialize(d: Worksheet) {
-  const pages = d.pages.map((p) => ({
-    ...p,
-    blocks: p.blocks.map((b) =>
-      b.kind === "equation" ? { ...b, syntax: formulaSyntax(b.source) } : b,
-    ),
-  }));
-  return JSON.stringify({ ...d, pages }, null, 2) + "\n";
+  const blocks = d.blocks.map((b) =>
+    b.kind === "equation" ? { ...b, syntax: formulaSyntax(b.source) } : b,
+  );
+  return JSON.stringify({ ...d, blocks }, null, 2) + "\n";
 }
 export function fileName(title: string) {
   return (

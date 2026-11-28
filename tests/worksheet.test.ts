@@ -12,14 +12,12 @@ import { beam, oscillator } from "../src/data/examples";
 import { formulaSyntax } from "../src/core/syntax";
 
 function patch(d: Worksheet, id: string, data: Partial<Equation>) {
-  for (const p of d.pages) {
-    const b = p.blocks.find((b) => b.id === id);
-    if (b) Object.assign(b, data);
-  }
+  const b = d.blocks.find((b) => b.id === id);
+  if (b) Object.assign(b, data);
 }
 function worksheet(lines: string[]) {
   const d = blank();
-  d.pages[0].blocks = lines.map((source, i) => ({
+  d.blocks = lines.map((source, i) => ({
     ...createBlock("equation", 0, i * 70),
     kind: "equation",
     id: String(i),
@@ -133,15 +131,14 @@ describe("arquivo e notação", () => {
       const s = serialize(d);
       expect(deserialize(s)).toEqual(d);
       expect(
-        JSON.parse(s).pages[0].blocks.find(
-          (b: Equation) => b.kind === "equation",
-        ).syntax.expression,
+        JSON.parse(s).blocks.find((b: Equation) => b.kind === "equation").syntax
+          .expression,
       ).toBeTruthy();
     }
   });
   it("usa a expressão editável como origem e regenera a árvore publicada", () => {
     const obj = JSON.parse(serialize(beam()));
-    const b = obj.pages[0].blocks.find((v: Equation) => v.id === "span");
+    const b = obj.blocks.find((v: Equation) => v.id === "span");
     b.source = "L := 8 m";
     expect(
       calculate(deserialize(JSON.stringify(obj))).get("moment")?.number,
@@ -150,9 +147,9 @@ describe("arquivo e notação", () => {
   it("rejeita versão, IDs repetidos e imagens externas", () => {
     const d = beam();
     expect(() =>
-      deserialize(serialize(d).replace('"version": 1', '"version": 99')),
+      deserialize(serialize(d).replace('"version": 2', '"version": 99')),
     ).toThrow();
-    d.pages[0].blocks[1].id = d.pages[0].blocks[0].id;
+    d.blocks[1].id = d.blocks[0].id;
     expect(() => deserialize(serialize(d))).toThrow();
     expect(() =>
       deserialize(

@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { beam } from "../../src/data/examples";
 import type { Summary } from "../../src/core/model";
 
 test("vão, gráfico, unidades, desfazer e reabrir o arquivo baixado", async ({
@@ -38,7 +37,7 @@ test("vão, gráfico, unidades, desfazer e reabrir o arquivo baixado", async ({
   const bytes = await readFile((await file.path())!);
   const contents = JSON.parse(bytes.toString());
   expect(
-    contents.pages[0].blocks.find((b: { id: string }) => b.id === "span").syntax
+    contents.blocks.find((b: { id: string }) => b.id === "span").syntax
       .expression,
   ).toBeTruthy();
   await page.getByRole("button", { name: "Arquivo", exact: true }).click();
@@ -83,7 +82,9 @@ test("editor visual aplica LaTeX e a função mantém o valor após reabrir a re
 test("vínculo entre páginas, impressão em A4 e importação inválida", async ({
   page,
 }) => {
-  const d = beam();
+  const d = JSON.parse(
+    await readFile("examples/viga-biapoiada.mathstruct", "utf8"),
+  );
   const summary: Summary = {
     id: "cover-link",
     kind: "summary",
@@ -188,6 +189,190 @@ test("adiciona texto, imagem e equação, move na grade e recupera pelo históri
   await page.getByLabel("Entrada linear", { exact: true }).fill("a := 5^2");
   await page.getByRole("button", { name: "Aplicar", exact: true }).click();
   await expect(page.locator(".inspector .result-card")).toContainText("25");
+});
+
+test("abre v1, edita fora do A4 e conserva a memória ao rejeitar uma versão futura", async ({
+  page,
+}) => {
+  const path = "tests/fixtures/v1-duas-paginas.mathstruct";
+  const original = await readFile(path, "utf8");
+  await page.goto("/");
+  const input = page.getByLabel("Abrir documento MathStruct");
+  const editor = page.locator(".editor-paper");
+  const second = page.getByRole("button", { name: /Conferência 02/ });
+  let downloads = 0;
+  page.on("download", () => {
+    downloads++;
+  });
+  await input.setInputFiles(path);
+  await expect(editor.locator("h1")).toHaveText("Dados de entrada");
+  await second.click();
+  await expect(editor.locator(".linked")).toContainText("12 kN");
+  await expect(editor.locator('[data-region="dobro"]')).toHaveCSS("top", "0px");
+  await editor.getByRole("button", { name: "Ir à equação de origem" }).click();
+  await expect(editor.locator('[data-region="forca"]')).toHaveClass(/selected/);
+  await second.click();
+  await editor.locator('[data-region="dobro"]').click();
+  await page.getByText("Posição e tamanho", { exact: true }).click();
+  await page.getByLabel("X (px)", { exact: true }).fill("2450.25");
+  await page.getByLabel("Y (px)", { exact: true }).fill("3270.75");
+  await page.getByLabel("Descrição", { exact: true }).fill("Dobro revisado");
+  await input.setInputFiles({
+    name: "futuro.mathstruct",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({ format: "openstruct.mathstruct", version: 3 }),
+    ),
+  });
+  await expect(page.getByRole("status")).toContainText("Versão 3");
+  await expect(page.getByRole("status")).toContainText("Atualize o MathStruct");
+  await expect(page.getByLabel("Descrição", { exact: true })).toHaveValue(
+    "Dobro revisado",
+  );
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(downloads).toBe(0);
+
+  let previousSave: string | undefined;
+  for (let i = 0; i < 2; i++) {
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Salvar", exact: true }).click();
+    const bytes = await readFile((await (await download).path())!);
+    const file = JSON.parse(bytes.toString());
+    expect(file.version).toBe(2);
+    expect(file.print.breaks.map((p: { startY: number }) => p.startY)).toEqual([
+      0, 1123,
+    ]);
+    expect(
+      file.blocks.find((b: { id: string }) => b.id === "dobro"),
+    ).toMatchObject({
+      x: 2450.25,
+      y: 3270.75,
+      label: "Dobro revisado",
+    });
+    if (previousSave !== undefined) expect(bytes.toString()).toBe(previousSave);
+    previousSave = bytes.toString();
+    await page.getByRole("button", { name: "Arquivo", exact: true }).click();
+    await page.getByRole("button", { name: "Novo documento" }).click();
+    await expect(editor.locator("[data-region]")).toHaveCount(0);
+    await input.setInputFiles({
+      name: "salvo.mathstruct",
+      mimeType: "application/json",
+      buffer: bytes,
+    });
+    await expect(editor.locator("h1")).toHaveText("Dados de entrada");
+    await second.click();
+    await expect(editor.locator(".linked")).toContainText("12 kN");
+    await expect(
+      editor.locator('[data-region="dobro"] [role="math"]').first(),
+    ).toHaveAttribute("aria-label", /24 kN/);
+  }
+  expect(await readFile(path, "utf8")).toBe(original);
+});
+
+test("recupera o rascunho da v0.1 e passa a recuperar a revisão v2", async ({
+  page,
+}) => {
+  const original = await readFile(
+    "tests/fixtures/v1-duas-paginas.mathstruct",
+    "utf8",
+  );
+  const oldKey = "openstruct.mathstruct.v1.draft";
+  await page.addInitScript(
+    ({ key, data }) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, data);
+    },
+    { key: oldKey, data: original },
+  );
+  await page.goto("/");
+  await expect(page.locator(".editor-paper h1")).toHaveText("Dados de entrada");
+  await page.getByRole("button", { name: /Dados de entrada 01/ }).click();
+  await page.getByLabel("Título da página").fill("Entradas revisadas");
+  await expect(page.locator(".editor-paper h1")).toHaveText(
+    "Entradas revisadas",
+  );
+  await page.reload();
+  await expect(page.locator(".editor-paper h1")).toHaveText(
+    "Entradas revisadas",
+  );
+  expect(await page.evaluate((key) => localStorage.getItem(key), oldKey)).toBe(
+    original,
+  );
+});
+
+test("inserir, reordenar e excluir páginas conserva posições locais e o histórico", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByLabel("Abrir documento MathStruct");
+  await input.setInputFiles("tests/fixtures/v1-duas-paginas.mathstruct");
+  const editor = page.locator(".editor-paper");
+  await expect(editor.locator("h1")).toHaveText("Dados de entrada");
+  await page.getByRole("button", { name: "Nova página" }).click();
+  await page.getByLabel("Título da página").fill("Fechamento");
+  await page.getByRole("button", { name: "Inserir texto" }).click();
+  await page.getByLabel("Conteúdo").fill("Fim do ensaio");
+  await page.getByText("Posição e tamanho", { exact: true }).click();
+  await expect(page.getByLabel("Y (px)", { exact: true })).toHaveValue("2246");
+  await expect(editor.locator(".b-text")).toHaveCSS("top", "0px");
+  await page.getByRole("button", { name: /Fechamento 03/ }).click();
+  await page.getByRole("button", { name: "Subir página" }).click();
+  await expect(
+    page.getByRole("button", { name: /Fechamento 02/ }),
+  ).toBeVisible();
+  await expect(editor.locator(".b-text")).toHaveCSS("top", "0px");
+  await page.getByRole("button", { name: /Conferência 03/ }).click();
+  await expect(editor.locator(".linked")).toContainText("12 kN");
+  await page.getByRole("button", { name: /Fechamento 02/ }).click();
+  await page.getByRole("button", { name: "Excluir página" }).click();
+  await expect(
+    page.getByRole("button", { name: /Conferência 02/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Desfazer", exact: true }).click();
+  await page.getByRole("button", { name: /Fechamento 02/ }).click();
+  await expect(editor.locator(".b-text")).toHaveText("Fim do ensaio");
+});
+
+test("recusa uma quebra além da precisão disponível sem alterar a memória", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByLabel("Abrir documento MathStruct").setInputFiles({
+    name: "distante.mathstruct",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: "openstruct.mathstruct",
+        version: 2,
+        title: "Distante",
+        blocks: [
+          {
+            kind: "text",
+            id: "n",
+            label: "",
+            text: "Nota",
+            style: "body",
+            w: 150,
+            x: 0,
+            y: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+        print: {
+          paper: "A4",
+          orientation: "portrait",
+          breaks: [{ id: "p", name: "Ensaio distante", startY: 0 }],
+        },
+      }),
+    ),
+  });
+  await expect(page.locator(".editor-paper h1")).toHaveText("Ensaio distante");
+  await page.getByRole("button", { name: "Nova página" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "precisão das coordenadas",
+  );
+  await expect(page.locator(".page-list button")).toHaveCount(1);
+  await expect(page.locator('.editor-paper [data-region="n"]')).toHaveText(
+    "Nota",
+  );
 });
 
 test("oscilador funciona offline com largura de celular", async ({

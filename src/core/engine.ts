@@ -563,20 +563,18 @@ export function calculate(doc: Worksheet) {
   const scope: Scope = new Map(),
     results = new Map<string, Result>();
   // A future definition must never silently acquire the meaning of a unit (e.g. L).
-  for (const p of doc.pages)
-    for (const b of p.blocks)
-      if (b.kind === "equation") {
-        try {
-          const name = statement(b.source).name;
-          if (name) scope.set(name, { id: "", pending: true });
-        } catch {
-          /* Diagnosed when the region is evaluated. */
-        }
+  for (const b of doc.blocks)
+    if (b.kind === "equation") {
+      try {
+        const name = statement(b.source).name;
+        if (name) scope.set(name, { id: "", pending: true });
+      } catch {
+        /* Diagnosed when the region is evaluated. */
       }
-  for (const page of doc.pages)
-    for (const b of ordered(page)) {
-      if (b.kind === "equation") results.set(b.id, equation(b, scope));
-      if (b.kind === "plot") results.set(b.id, graph(b, scope));
     }
+  for (const b of ordered(doc.blocks)) {
+    if (b.kind === "equation") results.set(b.id, equation(b, scope));
+    if (b.kind === "plot") results.set(b.id, graph(b, scope));
+  }
   return results;
 }

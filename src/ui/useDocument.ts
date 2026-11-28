@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useReducer, useState } from "react";
 import { deserialize, serialize } from "../core/file";
-import type { Worksheet } from "../core/model";
+import { FORMAT_VERSION, type Worksheet } from "../core/model";
 import { beam } from "../data/examples";
-const key = "openstruct.mathstruct.v1.draft";
+const key = `openstruct.mathstruct.v${FORMAT_VERSION}.draft`;
+const legacyKey = "openstruct.mathstruct.v1.draft";
 type History = {
   doc: Worksheet;
   past: Worksheet[];
@@ -48,7 +49,7 @@ function reduce(s: History, a: Action): History {
 function initial(): History {
   let doc: Worksheet;
   try {
-    const data = localStorage.getItem(key);
+    const data = localStorage.getItem(key) ?? localStorage.getItem(legacyKey);
     doc = data ? deserialize(data) : beam();
   } catch {
     doc = beam();

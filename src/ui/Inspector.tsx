@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import {
   BODY_WIDTH,
-  clamp,
   type Block,
   type Sheet,
   type Worksheet,
@@ -88,9 +87,7 @@ export function Inspector({
   const r = b ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
-  const allEquations = doc.pages.flatMap((p) =>
-    p.blocks.filter((x) => x.kind === "equation"),
-  );
+  const allEquations = doc.blocks.filter((x) => x.kind === "equation");
   return (
     <aside className="inspector">
       <div className="panel-head">
@@ -121,14 +118,14 @@ export function Inspector({
           <div className="page-actions">
             <button
               className="outline"
-              disabled={doc.pages[0].id === page.id}
+              disabled={doc.print.breaks[0].id === page.id}
               onClick={() => onOrder(-1)}
             >
               Subir página
             </button>
             <button
               className="outline"
-              disabled={doc.pages.at(-1)?.id === page.id}
+              disabled={doc.print.breaks.at(-1)?.id === page.id}
               onClick={() => onOrder(1)}
             >
               Descer página
@@ -136,7 +133,7 @@ export function Inspector({
           </div>
           <button
             className="delete"
-            disabled={doc.pages.length < 2}
+            disabled={doc.print.breaks.length < 2}
             onClick={onRemovePage}
           >
             <Trash2 size={14} />
@@ -346,11 +343,13 @@ export function Inspector({
                   {k.toUpperCase()} (px)
                   <input
                     type="number"
-                    step="1"
+                    min="0"
+                    step="any"
                     value={b[k]}
                     onChange={(e) => {
-                      if (e.target.value !== "")
-                        update({ [k]: Number(e.target.value) }, k);
+                      const value = e.target.valueAsNumber;
+                      if (value >= 0 && value <= Number.MAX_SAFE_INTEGER)
+                        update({ [k]: value }, k);
                     }}
                   />
                 </label>
@@ -361,11 +360,9 @@ export function Inspector({
               <input
                 type="range"
                 min="90"
-                max={BODY_WIDTH}
+                max={Math.max(BODY_WIDTH, b.w)}
                 value={b.w}
-                onChange={(e) =>
-                  update({ w: clamp(+e.target.value, 90, BODY_WIDTH) }, "width")
-                }
+                onChange={(e) => update({ w: e.target.valueAsNumber }, "width")}
               />
             </label>
           </details>

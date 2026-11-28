@@ -33,20 +33,22 @@ import { calculate } from "../core/engine";
 import { deserialize, MAX_FILE_BYTES, validImage } from "../core/file";
 import { isTauri, openNative, saveDocument } from "../core/files";
 import {
+  arrangePages,
   blank,
-  blockHeight,
-  BODY_HEIGHT,
-  BODY_WIDTH,
   clamp,
   createBlock,
+  MAX_BLOCKS,
+  MAX_PAGES,
   ordered,
+  pageIndexAt,
   PAGE_HEIGHT,
   PAGE_WIDTH,
   placeBlock,
+  projectPages,
   uid,
+  validPageStarts,
   type Block,
   type BlockKind,
-  type Sheet,
   type Worksheet,
 } from "../core/model";
 import { beam, oscillator } from "../data/examples";
@@ -69,7 +71,7 @@ function problem(e: unknown) {
 export function App() {
   const { history, dispatch, edit, draftStatus } = useDocument(),
     doc = history.doc;
-  const [pageId, setPageId] = useState(doc.pages[0].id),
+  const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selection, setSelection] = useState(""),
     [insp, setInsp] = useState(false);
   const [side, setSide] = useState(() => window.innerWidth >= 850),
@@ -81,8 +83,9 @@ export function App() {
   const [zoom, setZoom] = useState(1),
     [available, setAvailable] = useState(880),
     [notice, setNotice] = useState("");
-  const page = doc.pages.find((p) => p.id === pageId) ?? doc.pages[0],
-    pageIndex = doc.pages.indexOf(page);
+  const pages = useMemo(() => projectPages(doc), [doc]);
+  const page = pages.find((p) => p.id === pageId) ?? pages[0],
+    pageIndex = pages.indexOf(page);
   const selected = page.blocks.find((b) => b.id === selection);
   const results = useMemo(() => calculate(doc), [doc]);
   const errors = [...results.values()].filter((r) => r.error).length;
@@ -101,9 +104,7 @@ export function App() {
       0.24,
       Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
     ) * zoom;
-  const editBlock = doc.pages
-    .flatMap((p) => p.blocks)
-    .find((b) => b.id === editor);
+  const editBlock = doc.blocks.find((b) => b.id === editor);
   useEffect(() => {
     if (!stage.current) return;
     const observer = new ResizeObserver(([e]) =>
@@ -128,41 +129,32 @@ export function App() {
   useEffect(() => {
     document.title = doc.title + " · MathStruct";
   }, [doc.title]);
-  function modifyPage(fn: (p: Sheet) => Sheet, group?: string) {
+  function renamePage(name: string) {
     edit(
       (d) => ({
         ...d,
-        pages: d.pages.map((p) => (p.id === page.id ? fn(p) : p)),
+        print: {
+          ...d.print,
+          breaks: d.print.breaks.map((p) =>
+            p.id === page.id ? { ...p, name } : p,
+          ),
+        },
       }),
-      group,
+      "page-title",
     );
   }
   function updateId(id: string, patch: Partial<Block>, group?: string) {
     edit(
       (d) => ({
         ...d,
-        pages: d.pages.map((p) =>
-          p.blocks.some((b) => b.id === id)
-            ? {
-                ...p,
-                blocks: p.blocks.map((b) => {
-                  if (b.id !== id) return b;
-                  const v = { ...b, ...patch } as Block;
-                  v.w = clamp(v.w, 90, BODY_WIDTH);
-                  v.x = clamp(v.x, 0, BODY_WIDTH - v.w);
-                  v.y = clamp(
-                    v.y,
-                    0,
-                    Math.max(0, BODY_HEIGHT - blockHeight(v)),
-                  );
-                  return v;
-                }),
-              }
-            : p,
+        blocks: d.blocks.map((b) =>
+          b.id === id ? ({ ...b, ...patch } as Block) : b,
         ),
       }),
       group ? id + "-" + group : undefined,
     );
+    if (patch.y !== undefined)
+      setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, patch.y)].id);
   }
   function choose(id: string, show = true) {
     setSelection(id);
@@ -170,17 +162,17 @@ export function App() {
     if (show) setInsp(true);
     if (window.innerWidth < 850) setSide(false);
   }
-  function pageTo(p: Sheet) {
-    setPageId(p.id);
+  function pageTo(id: string) {
+    setPageId(id);
     setSelection("");
     setMark(null);
     if (window.innerWidth < 850) setSide(false);
-    stage.current?.scrollTo({ top: 0 });
+    stage.current?.scrollTo({ top: 0, left: 0 });
   }
   function jump(id: string) {
-    const p = doc.pages.find((p) => p.blocks.some((b) => b.id === id));
-    if (!p) return;
-    setPageId(p.id);
+    const b = doc.blocks.find((b) => b.id === id);
+    if (!b) return;
+    setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
     choose(id);
     requestAnimationFrame(() =>
       document
@@ -195,13 +187,13 @@ export function App() {
     dispatch({ type: "reset", doc: next });
     saved.current = next;
     path.current = location;
-    setPageId(next.pages[0].id);
+    setPageId(next.print.breaks[0].id);
     setSelection("");
     setEditor("");
     setMark(null);
     setInsp(false);
     setModal(null);
-    stage.current?.scrollTo({ top: 0 });
+    stage.current?.scrollTo({ top: 0, left: 0 });
   }
   function replace(action: () => void) {
     setFileMenu(false);
@@ -210,79 +202,100 @@ export function App() {
       setModal("replace");
     } else action();
   }
-  function addPage() {
-    if (doc.pages.length >= 60) {
-      setNotice("Limite de 60 páginas atingido.");
-      return;
+  function applyPageLayout(change: (d: Worksheet) => Worksheet) {
+    const valid = (d: Worksheet) =>
+      d.print.breaks.length <= MAX_PAGES &&
+      validPageStarts(d.print.breaks) &&
+      d.blocks.every((b) => b.y <= Number.MAX_SAFE_INTEGER);
+    const next = change(doc);
+    if (!valid(next)) {
+      setNotice(
+        "As novas posições das páginas excedem a precisão das coordenadas.",
+      );
+      return false;
     }
-    const p: Sheet = {
-      id: uid(),
-      name: "Página " + (doc.pages.length + 1),
-      blocks: [],
-    };
-    edit((d) => ({ ...d, pages: [...d.pages, p] }));
-    pageTo(p);
+    edit((d) => {
+      if (d === doc) return next;
+      const updated = change(d);
+      return valid(updated) ? updated : d;
+    });
+    return true;
+  }
+  function addPage(first?: Block) {
+    if (pages.length >= MAX_PAGES) {
+      setNotice("Limite de 60 páginas atingido.");
+      return false;
+    }
+    const id = uid();
+    const added = applyPageLayout((d) => {
+      const startY = projectPages(d).at(-1)!.endY;
+      const next = {
+        id,
+        name: "Página " + (d.print.breaks.length + 1),
+        startY,
+      };
+      return {
+        ...d,
+        print: { ...d.print, breaks: [...d.print.breaks, next] },
+        blocks: first ? [...d.blocks, { ...first, x: 0, y: startY }] : d.blocks,
+      };
+    });
+    if (!added) return false;
+    pageTo(id);
     setInsp(true);
+    return true;
   }
   function orderPage(dir: number) {
     const target = pageIndex + dir;
-    if (target < 0 || target >= doc.pages.length) return;
-    edit((d) => {
-      const pages = [...d.pages];
-      pages.splice(target, 0, pages.splice(pageIndex, 1)[0]);
-      return { ...d, pages };
+    if (target < 0 || target >= pages.length) return;
+    applyPageLayout((d) => {
+      const reordered = projectPages(d);
+      const index = reordered.findIndex((p) => p.id === page.id);
+      if (index < 0 || !reordered[index + dir]) return d;
+      reordered.splice(index + dir, 0, reordered.splice(index, 1)[0]);
+      return arrangePages(d, reordered);
     });
   }
   function removePage() {
-    if (doc.pages.length < 2) return;
-    const next = doc.pages[pageIndex === 0 ? 1 : pageIndex - 1];
-    edit((d) => ({ ...d, pages: d.pages.filter((p) => p.id !== page.id) }));
-    pageTo(next);
+    if (pages.length < 2) return;
+    const next = pages[pageIndex === 0 ? 1 : pageIndex - 1];
+    if (
+      applyPageLayout((d) =>
+        arrangePages(
+          d,
+          projectPages(d).filter((p) => p.id !== page.id),
+        ),
+      )
+    )
+      pageTo(next.id);
   }
   function add(
     kind: BlockKind,
     point: Point | null = mark,
     extra: Partial<Block> = {},
   ) {
-    if (doc.pages.reduce((n, p) => n + p.blocks.length, 0) >= 650) {
+    if (doc.blocks.length >= MAX_BLOCKS) {
       setNotice("Limite de 650 regiões atingido.");
       return;
     }
-    let b = {
-      ...createBlock(kind, point?.x ?? 0, point?.y ?? 0),
+    const b = {
+      ...createBlock(kind, point?.x ?? 0, point?.y ?? page.startY),
       ...extra,
     } as Block;
-    if (!point) b = placeBlock(page, b);
-    const overlap = page.blocks.some(
-      (c) =>
-        c.x < b.x + b.w &&
-        b.x < c.x + c.w &&
-        c.y < b.y + blockHeight(b) &&
-        b.y < c.y + blockHeight(c),
-    );
-    if (!point && overlap) {
-      if (doc.pages.length >= 60) {
-        setNotice("Escolha uma posição livre na folha.");
-        return;
-      }
-      b = { ...b, x: 0, y: 0 };
-      const p = {
-        id: uid(),
-        name: "Página " + (doc.pages.length + 1),
-        blocks: [b],
-      };
-      edit((d) => ({ ...d, pages: [...d.pages, p] }));
-      pageTo(p);
-    } else modifyPage((p) => ({ ...p, blocks: [...p.blocks, b] }));
+    const placed = point ? b : placeBlock(page, b);
+    if (placed) {
+      edit((d) => ({ ...d, blocks: [...d.blocks, placed] }));
+      setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, placed.y)].id);
+    } else if (!addPage(b)) return;
     choose(b.id);
     if (b.kind === "equation" && !b.source) setEditor(b.id);
     return b.id;
   }
   function remove() {
     if (selected) {
-      modifyPage((p) => ({
-        ...p,
-        blocks: p.blocks.filter((b) => b.id !== selected.id),
+      edit((d) => ({
+        ...d,
+        blocks: d.blocks.filter((b) => b.id !== selected.id),
       }));
       setSelection("");
     }
@@ -342,6 +355,8 @@ export function App() {
   }
   async function readImage(file?: globalThis.File) {
     if (!file) return;
+    const origin = session.current;
+    const target = imageTarget.current;
     try {
       if (
         !["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
@@ -358,7 +373,8 @@ export function App() {
       const img = new globalThis.Image();
       img.src = url;
       await img.decode();
-      if (imageTarget.current) updateId(imageTarget.current, { src: url });
+      if (session.current !== origin) return;
+      if (target) updateId(target, { src: url });
       else
         add("image", mark, {
           src: url,
@@ -579,15 +595,15 @@ export function App() {
             </div>
             <div className="nav-body">
               <div className="nav-section">
-                Páginas <span>{doc.pages.length}</span>
+                Páginas <span>{pages.length}</span>
               </div>
               <div className="page-list">
-                {doc.pages.map((p, i) => (
+                {pages.map((p, i) => (
                   <button
                     className={p.id === page.id ? "current" : ""}
                     key={p.id}
                     onClick={() => {
-                      pageTo(p);
+                      pageTo(p.id);
                       setInsp(true);
                     }}
                   >
@@ -597,10 +613,10 @@ export function App() {
                   </button>
                 ))}
               </div>
-              <WelcomeHints onNewPage={addPage} />
+              <WelcomeHints onNewPage={() => addPage()} />
               <div className="nav-section outline-head">Nesta página</div>
               <div className="outline-list">
-                {ordered(page)
+                {ordered(page.blocks)
                   .filter(
                     (b) =>
                       (b.kind === "text" && b.style === "heading") ||
@@ -655,7 +671,7 @@ export function App() {
           <div className="desk-bar">
             <span>
               <File size={14} />
-              Página {pageIndex + 1} de {doc.pages.length}
+              Página {pageIndex + 1} de {pages.length}
             </span>
             <div>
               <button
@@ -732,7 +748,7 @@ export function App() {
             onOrder={orderPage}
             onRemovePage={removePage}
             onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
-            onPage={(name) => modifyPage((p) => ({ ...p, name }), "page-title")}
+            onPage={renamePage}
             onEdit={() => selected && openEditor(selected.id)}
             onImage={() => selected && pickImage(selected.id)}
             onDelete={remove}
@@ -898,7 +914,7 @@ export function App() {
       )}
       <PrintMath.Provider value={true}>
         <div className="print-pages" aria-hidden="true">
-          {doc.pages.map((p, i) => (
+          {pages.map((p, i) => (
             <Paper key={p.id} doc={doc} page={p} index={i} results={results} />
           ))}
         </div>

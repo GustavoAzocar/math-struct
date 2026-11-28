@@ -25,13 +25,15 @@ Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execut
 
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 
+O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra as quebras A4 separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
+
 ## Cálculo e revisão
 
 - Defina variáveis e funções com `:=`. Uma expressão isolada ou terminada em `=` exibe seu resultado. `M_max` possui subscrito literal. Use `;` entre argumentos e vírgula ou ponto para decimais.
 - Use `+`, `-`, `*`, `/`, `^`, parênteses, `sqrt`, `abs`, `sin`, `cos`, `tan`, `exp`, `ln`, `log`, `min` e `max`. `ln` é o logaritmo natural e `log` usa base 10. Há constantes `pi` e `e`. A multiplicação pode ser escrita como `q * L`. `qL` é um único nome.
 - Grandezas incluem comprimentos, massas, forças, tensões, tempos e ângulos, com unidades como mm, cm, m, kg, N, kN, kgf, tf, MPa, s, rad e deg. Indique a unidade de saída no inspetor, inclusive composta, como `kN*m`, `N/mm^2` ou `cm^4`. A precisão de apresentação é independente do valor usado nas contas seguintes.
 - Uma unidade junto a um valor, como `3 m`, é identificada na expressão. Use `@m` para escrever a unidade explicitamente em uma expressão onde `m` também é um nome de variável. O editor visual aceita um subconjunto de LaTeX para frações, potências, raízes, nomes, letras gregas e funções.
-- O motor percorre páginas em ordem e regiões por posição vertical e horizontal. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica depois da avaliação de todas as páginas.
+- O motor percorre as regiões por posição vertical e horizontal no documento. Uma redefinição vale da sua posição em diante. Cada função conserva as definições disponíveis na sua criação. Um erro de cálculo invalida seus consumidores. O vínculo exibe o resultado de uma região específica após a avaliação da memória.
 - O gráfico XY avalia 81 amostras, incluindo os extremos. Pontos sem valor real interrompem o traçado. Em funções com polos, escolha intervalos contínuos. A amostragem desta versão é uniforme.
 - Um rascunho é mantido no armazenamento local do navegador ou do aplicativo. O rodapé informa quando esse armazenamento se esgota. O arquivo salvo é a cópia portátil da memória.
 

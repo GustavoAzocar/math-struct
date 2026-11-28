@@ -1,9 +1,6 @@
 import { useRef, type CSSProperties, type PointerEvent } from "react";
 import { ArrowUpRight, GripVertical, Sigma, TriangleAlert } from "lucide-react";
 import {
-  BODY_HEIGHT,
-  BODY_WIDTH,
-  blockHeight,
   clamp,
   type Worksheet,
   type Sheet,
@@ -99,7 +96,10 @@ export function Paper({
     const rect = body.current!.getBoundingClientRect();
     return {
       x: Math.round((e.clientX - rect.left) / scale / 8) * 8,
-      y: Math.round((e.clientY - rect.top) / scale / 8) * 8,
+      y: Math.min(
+        Number.MAX_SAFE_INTEGER,
+        page.startY + Math.round((e.clientY - rect.top) / scale / 8) * 8,
+      ),
     };
   }
   function drag(e: PointerEvent<HTMLButtonElement>, b: Block) {
@@ -114,12 +114,8 @@ export function Paper({
     function move(ev: globalThis.PointerEvent) {
       const p = point(ev);
       target = {
-        x: clamp(b.x + p.x - start.x, 0, BODY_WIDTH - b.w),
-        y: clamp(
-          b.y + p.y - start.y,
-          0,
-          Math.max(0, BODY_HEIGHT - blockHeight(b)),
-        ),
+        x: clamp(b.x + (p.x - start.x), 0, Number.MAX_SAFE_INTEGER),
+        y: clamp(b.y + (p.y - start.y), 0, Number.MAX_SAFE_INTEGER),
       };
       el.style.transform = `translate(${target.x - b.x}px, ${target.y - b.y}px)`;
     }
@@ -161,7 +157,10 @@ export function Paper({
         }}
       >
         {mark && (
-          <i className="insertion" style={{ left: mark.x, top: mark.y }} />
+          <i
+            className="insertion"
+            style={{ left: mark.x, top: mark.y - page.startY }}
+          />
         )}
         {page.blocks.map((b) => {
           const r = results.get(b.id),
@@ -174,7 +173,7 @@ export function Paper({
               role={onSelect ? "group" : undefined}
               aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
               className={`block b-${b.kind} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
-              style={{ left: b.x, top: b.y, width: b.w }}
+              style={{ left: b.x, top: b.y - page.startY, width: b.w }}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelect?.(b.id);
@@ -288,7 +287,7 @@ export function Paper({
         </span>
         <span>
           {String(index + 1).padStart(2, "0")} /{" "}
-          {String(doc.pages.length).padStart(2, "0")}
+          {String(doc.print.breaks.length).padStart(2, "0")}
         </span>
       </footer>
     </article>

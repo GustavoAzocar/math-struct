@@ -1,46 +1,66 @@
-# Documento .mathstruct, versão 1
+# Formato do documento .mathstruct
 
-O arquivo é JSON UTF-8. Seu conteúdo inclui os dados, expressões e posições necessários para recalcular a folha localmente. Resultados e gráficos são reconstruídos na abertura.
+O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2. Uma região tem uma posição no documento inteiro. As informações que permitem imprimir uma folha em A4 ficam em `print`. Os resultados e os gráficos são recalculados ao abrir.
+
+## Campos da versão 2
 
 | Campo | Significado |
 |---|---|
-| `format` | Valor fixo `openstruct.mathstruct` |
-| `version` | Inteiro `1`. O leitor sinaliza versões desconhecidas. |
-| `title` | Nome do documento, usado no arquivo sugerido e no rodapé |
-| `pages` | Lista em ordem de avaliação e impressão |
-| `page.id`, `page.name`, `page.blocks` | Identidade da página, título impresso e suas regiões |
-| `block.id`, `kind`, `label` | Identidade estável no documento, tipo e descrição |
-| `x`, `y`, `w` | Posição horizontal e vertical e largura em pixels lógicos, relativas ao corpo da folha |
+| `format`, `version` | Identificador `openstruct.mathstruct` e inteiro `2` |
+| `title` | Nome da memória, usado no arquivo sugerido e no rodapé |
+| `blocks` | Lista única de regiões do documento |
+| `block.id`, `kind`, `label` | Identidade estável, tipo e descrição da região |
+| `block.x`, `block.y`, `block.w` | Coordenadas do canto superior esquerdo e largura em pixels lógicos. A origem `(0, 0)` corresponde ao início da área de conteúdo da primeira folha |
+| `print.paper`, `print.orientation` | A impressão desta versão usa `A4` e `portrait` |
+| `print.breaks` | Inícios de página em ordem crescente, incluindo as páginas vazias |
+| `break.id`, `break.name`, `break.startY` | ID estável da página, título e coordenada vertical da quebra no documento |
 
-A folha lógica tem 794 × 1123 px. A área de regiões tem 682 × 902 px. O zoom altera a visualização. A ordem usa `y`, depois `x` e, se os dois coincidirem, o identificador. O arredondamento de exibição é em algarismos significativos.
+A primeira quebra começa em zero. Cada faixa inclui sua coordenada inicial e vai até a próxima quebra, que já pertence à faixa seguinte. A última acolhe também as regiões mais distantes no documento. As coordenadas aceitam números finitos a partir de zero, inclusive fracionários. A largura mínima é 90 px. Uma região em `(2450.25, 3270.75)` mantém essa posição ao salvar e reabrir.
 
-| Região | Campos próprios |
+O cálculo percorre as regiões por `y`, depois por `x`, com o ID como desempate. O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
+
+Nesta etapa, o editor exibe uma página de cada vez e a saída A4 mostra a área de papel de cada faixa. As regiões fora dessa área continuam disponíveis no arquivo e no cálculo. [Desenvolvimento da área livre](MVP.md#ms-32)
+
+## Migração de uma memória da v0.1
+
+Na versão 1, cada página guardava sua própria lista `pages[i].blocks` e as coordenadas começavam de novo no corpo de cada folha. Ao abrir um arquivo ou rascunho antigo, o leitor aplica a seguinte transformação em memória.
+
+1. Para a página de índice `i`, a partir de zero, registre uma quebra com `startY = i × 1123`. Copie o ID e o título da página, mesmo quando ela estiver vazia.
+2. Copie as regiões para `blocks`. Conserve `id`, `x`, `w`, expressões, unidades, rótulos e alvos dos vínculos. A posição vertical passa a ser `yDocumento = startY + yAntigo`.
+3. Para reproduzir a folha antiga, use seu título, selecione as regiões da faixa e desenhe cada uma em `(x, yDocumento − startY)` dentro do corpo. O corpo lógico tem 682 × 902 px e começa a 56 px da esquerda e 135 px do topo de uma folha de 794 × 1123 px. Assim, uma região em `y = 120` na segunda página passa a `y = 1243` no documento e volta a `120` ao ser impressa.
+
+Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar como** permite escolher uma cópia. O rascunho automático da versão 2 usa uma chave própria. Na primeira abertura, o aplicativo também consegue recuperar o rascunho da v0.1. [Arquivo de duas páginas usado no teste de migração](../tests/fixtures/v1-duas-paginas.mathstruct)
+
+## Regiões
+
+| Tipo | Campos próprios |
 |---|---|
 | `equation` | `source`, `unit`, `precision` e `substitution` |
 | `text` | `text` e `style`, com `body` ou `heading` |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
-| `image` | `height` e `src`. Aceita PNG, JPEG e WebP em URL de dados e os croquis internos `sketch:beam` e `sketch:oscillator` |
-| `summary` | `target` identifica a equação que fornece o resultado em qualquer página |
+| `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
+| `summary` | `target` identifica a equação que fornece o resultado |
 
-A expressão `source` é a origem editável e autoritativa. Ao salvar uma equação com sintaxe reconhecida, o escritor também fornece `syntax` para consumidores externos. Esse objeto traz `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Regiões em edição podem conter expressões incompletas. O leitor reconstrói a árvore a partir de `source` e apresenta o diagnóstico correspondente.
+A expressão `source` é a origem editável. Ao salvar uma equação reconhecida, o escritor também inclui `syntax`, com `name`, `parameters` e `expression`. Os nós da expressão representam número (`n`), nome (`symbol`), unidade explícita (`unit`), operação (`op` e `args`) ou chamada (`call` e `args`). Uma região em edição pode ter uma expressão incompleta. O leitor reconstrói a árvore a partir de `source`.
 
-### Exemplo mínimo
+## Exemplo mínimo
 
 ```json
 {
   "format": "openstruct.mathstruct",
-  "version": 1,
+  "version": 2,
   "title": "Ensaio",
-  "pages": [{
-    "id": "p1",
-    "name": "Comprimento",
-    "blocks": [{
-      "id": "vao", "kind": "equation", "label": "Vão livre",
-      "x": 0, "y": 0, "w": 300, "source": "L := 600 cm",
-      "unit": "m", "precision": 4, "substitution": false
-    }]
-  }]
+  "blocks": [{
+    "id": "vao", "kind": "equation", "label": "Vão livre",
+    "x": 0, "y": 0, "w": 300, "source": "L := 600 cm",
+    "unit": "m", "precision": 4, "substitution": false
+  }],
+  "print": {
+    "paper": "A4",
+    "orientation": "portrait",
+    "breaks": [{ "id": "p1", "name": "Comprimento", "startY": 0 }]
+  }
 }
 ```
 
-As referências de um resumo usam `id` e acompanham o deslocamento da equação. Caso a origem seja excluída ou se torne inválida, o vínculo indica o problema. A validação rejeita identificadores duplicados, tipos desconhecidos, coordenadas inválidas e imagens remotas. O limite por documento é 16 MiB, 60 páginas e 650 regiões.
+O leitor valida os IDs de páginas e regiões no mesmo documento, coordenadas, imagens e quebras de impressão. O limite é 16 MiB, 60 quebras e 650 regiões. Encontrar uma versão futura exibe a versão recebida e orienta a atualizar o MathStruct. A memória aberta continua disponível.
