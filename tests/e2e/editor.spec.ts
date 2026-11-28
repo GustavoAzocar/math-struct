@@ -102,6 +102,7 @@ test("vínculo entre páginas, impressão em A4 e importação inválida", async
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(d)),
   });
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(page.locator(".editor-paper h1")).toHaveText("Capa técnica");
   await expect(page.locator(".editor-paper .linked")).toContainText("54 kN·m");
   await page
@@ -205,6 +206,7 @@ test("abre v1, edita fora do A4 e conserva a memória ao rejeitar uma versão fu
     downloads++;
   });
   await input.setInputFiles(path);
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(editor.locator("h1")).toHaveText("Dados de entrada");
   await second.click();
   await expect(editor.locator(".linked")).toContainText("12 kN");
@@ -259,6 +261,7 @@ test("abre v1, edita fora do A4 e conserva a memória ao rejeitar uma versão fu
       mimeType: "application/json",
       buffer: bytes,
     });
+    await page.getByRole("button", { name: "Páginas", exact: true }).click();
     await expect(editor.locator("h1")).toHaveText("Dados de entrada");
     await second.click();
     await expect(editor.locator(".linked")).toContainText("12 kN");
@@ -284,6 +287,7 @@ test("recupera o rascunho da v0.1 e passa a recuperar a revisão v2", async ({
     { key: oldKey, data: original },
   );
   await page.goto("/");
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(page.locator(".editor-paper h1")).toHaveText("Dados de entrada");
   await page.getByRole("button", { name: /Dados de entrada 01/ }).click();
   await page.getByLabel("Título da página").fill("Entradas revisadas");
@@ -291,6 +295,7 @@ test("recupera o rascunho da v0.1 e passa a recuperar a revisão v2", async ({
     "Entradas revisadas",
   );
   await page.reload();
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(page.locator(".editor-paper h1")).toHaveText(
     "Entradas revisadas",
   );
@@ -306,6 +311,7 @@ test("inserir, reordenar e excluir páginas conserva posições locais e o hist�
   const input = page.getByLabel("Abrir documento MathStruct");
   await input.setInputFiles("tests/fixtures/v1-duas-paginas.mathstruct");
   const editor = page.locator(".editor-paper");
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(editor.locator("h1")).toHaveText("Dados de entrada");
   await page.getByRole("button", { name: "Nova página" }).click();
   await page.getByLabel("Título da página").fill("Fechamento");
@@ -364,6 +370,7 @@ test("recusa uma quebra além da precisão disponível sem alterar a memória", 
       }),
     ),
   });
+  await page.getByRole("button", { name: "Páginas", exact: true }).click();
   await expect(page.locator(".editor-paper h1")).toHaveText("Ensaio distante");
   await page.getByRole("button", { name: "Nova página" }).click();
   await expect(page.getByRole("status")).toContainText(
@@ -393,9 +400,7 @@ test("oscilador funciona offline com largura de celular", async ({
   await page
     .getByRole("button", { name: "Oscilador amortecido", exact: true })
     .click();
-  await expect(page.locator(".editor-paper h1")).toHaveText(
-    "Oscilador amortecido",
-  );
+  await expect(page).toHaveTitle("Oscilador amortecido · MathStruct");
   await expect(page.locator(".status")).toContainText("Cálculos atualizados");
   await context.setOffline(true);
   await expect(page.locator(".editor-paper .chart")).toHaveAttribute(

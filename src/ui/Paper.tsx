@@ -1,32 +1,46 @@
-import { useRef, type CSSProperties, type PointerEvent } from "react";
-import { ArrowUpRight, GripVertical, Sigma, TriangleAlert } from "lucide-react";
+import {
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
+import {
+  ArrowUpRight,
+  GripVertical,
+  MoveHorizontal,
+  Sigma,
+  TriangleAlert,
+} from "lucide-react";
 import {
   clamp,
   type Worksheet,
   type Sheet,
   type Block,
   type Equation,
+  type Point,
 } from "../core/model";
 import { texValue, type Result } from "../core/engine";
 import { Chart, Sketch } from "./Graphics";
 import { MathView } from "./MathView";
 
-export type Point = { x: number; y: number };
-interface Props {
-  doc: Worksheet;
-  page: Sheet;
-  index: number;
+export interface RegionProps {
   results: Map<string, Result>;
   grid?: boolean;
   selected?: string;
   scale?: number;
   mark?: Point | null;
-  onSelect?: (id: string) => void;
+  onSelect?: (id: string, showInspector?: boolean) => void;
   onEdit?: (id: string) => void;
   onMove?: (id: string, x: number, y: number) => void;
+  onResize?: (id: string, width: number) => void;
   onMark?: (p: Point) => void;
-  onInsert?: (p: Point) => void;
+  onInsert?: (p: Point, source?: string) => void;
   onJump?: (id: string) => void;
+}
+interface Props extends RegionProps {
+  doc: Worksheet;
+  page: Sheet;
+  index: number;
 }
 function EqView({ b, r }: { b: Equation; r?: Result }) {
   if (!b.source)
@@ -75,67 +89,319 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
     </>
   );
 }
-export function Paper({
-  doc,
-  page,
-  index,
+export function RegionLayer({
+  className,
+  blocks,
+  origin,
   results,
-  grid,
   selected,
+  grid,
   scale = 1,
   mark,
   onSelect,
   onEdit,
   onMove,
+  onResize,
   onMark,
   onInsert,
   onJump,
-}: Props) {
+}: RegionProps & {
+  className: string;
+  blocks: readonly Block[];
+  origin: Point;
+}) {
   const body = useRef<HTMLDivElement>(null);
+  const space = useRef({ origin, scale });
+  useLayoutEffect(() => {
+    space.current = { origin, scale };
+  }, [origin, scale]);
   function point(e: { clientX: number; clientY: number }): Point {
+    const { origin, scale } = space.current;
     const rect = body.current!.getBoundingClientRect();
     return {
-      x: Math.round((e.clientX - rect.left) / scale / 8) * 8,
-      y: Math.min(
-        Number.MAX_SAFE_INTEGER,
-        page.startY + Math.round((e.clientY - rect.top) / scale / 8) * 8,
-      ),
+      x: origin.x + (e.clientX - rect.left) / scale,
+      y: origin.y + (e.clientY - rect.top) / scale,
     };
   }
-  function drag(e: PointerEvent<HTMLButtonElement>, b: Block) {
+  function align(value: number, min = 0) {
+    return clamp(
+      grid ? Math.round(value / 8) * 8 : value,
+      min,
+      Number.MAX_SAFE_INTEGER,
+    );
+  }
+  function insertionPoint(e: { clientX: number; clientY: number }) {
+    const p = point(e);
+    return { x: align(p.x), y: align(p.y) };
+  }
+  function gesture(
+    e: PointerEvent<HTMLButtonElement>,
+    b: Block,
+    action: "move" | "resize",
+  ) {
+    if (!e.isPrimary || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
-    onSelect?.(b.id);
-    const h = e.currentTarget,
-      el = h.closest(".block") as HTMLElement,
-      start = point(e);
-    let target = { x: b.x, y: b.y };
-    h.setPointerCapture(e.pointerId);
-    function move(ev: globalThis.PointerEvent) {
-      const p = point(ev);
-      target = {
-        x: clamp(b.x + (p.x - start.x), 0, Number.MAX_SAFE_INTEGER),
-        y: clamp(b.y + (p.y - start.y), 0, Number.MAX_SAFE_INTEGER),
+    const handle = e.currentTarget,
+      el = handle.closest(".block") as HTMLElement;
+    const stage = el.closest<HTMLElement>(".free-stage");
+    const start = point(e);
+    let pointer = { clientX: e.clientX, clientY: e.clientY };
+    let frame = 0;
+    let x = b.x,
+      y = b.y,
+      width = b.w;
+    const originalWidth = el.style.width;
+    onSelect?.(b.id, false);
+    handle.setPointerCapture(e.pointerId);
+    function preview() {
+      const p = point(pointer);
+      const dx = p.x - start.x,
+        dy = p.y - start.y;
+      if (action === "resize") {
+        width = dx === 0 ? b.w : align(b.w + dx, 90);
+        el.style.width = width + "px";
+      } else {
+        x = dx === 0 ? b.x : align(b.x + dx);
+        y = dy === 0 ? b.y : align(b.y + dy);
+        el.style.transform = `translate(${x - b.x}px, ${y - b.y}px)`;
+      }
+    }
+    function scrollAtEdge() {
+      frame = 0;
+      if (!stage || !handle.isConnected) return;
+      const rect = stage.getBoundingClientRect();
+      const step = (v: number, low: number, high: number) => {
+        if (v < low + 28) return -Math.min(14, Math.ceil((low + 28 - v) / 3));
+        if (v > high - 28) return Math.min(14, Math.ceil((v - high + 28) / 3));
+        return 0;
       };
-      el.style.transform = `translate(${target.x - b.x}px, ${target.y - b.y}px)`;
+      const dx = step(
+        pointer.clientX,
+        rect.left,
+        rect.left + stage.clientWidth,
+      );
+      const dy =
+        action === "move"
+          ? step(pointer.clientY, rect.top, rect.top + stage.clientHeight)
+          : 0;
+      if (!dx && !dy) return;
+      stage.scrollBy(dx, dy);
+      preview();
+      frame = requestAnimationFrame(scrollAtEdge);
+    }
+    function move(ev: globalThis.PointerEvent) {
+      if (ev.pointerId !== e.pointerId) return;
+      pointer = ev;
+      preview();
+      if (stage && !frame) frame = requestAnimationFrame(scrollAtEdge);
     }
     function finish(ev: globalThis.PointerEvent) {
-      h.removeEventListener("pointermove", move);
-      h.removeEventListener("pointerup", finish);
-      h.removeEventListener("pointercancel", finish);
+      if (ev.pointerId !== e.pointerId) return;
+      cancelAnimationFrame(frame);
+      if (ev.type === "pointerup") {
+        pointer = ev;
+        preview();
+      }
+      handle.removeEventListener("lostpointercapture", finish);
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", finish);
+      handle.removeEventListener("pointercancel", finish);
       el.style.transform = "";
-      if (ev.type === "pointerup" && (target.x !== b.x || target.y !== b.y))
-        onMove?.(b.id, target.x, target.y);
+      el.style.width = originalWidth;
+      if (ev.type === "pointerup") {
+        if (width !== b.w) onResize?.(b.id, width);
+        if (x !== b.x || y !== b.y) onMove?.(b.id, x, y);
+      }
     }
-    h.addEventListener("pointermove", move);
-    h.addEventListener("pointerup", finish);
-    h.addEventListener("pointercancel", finish);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("pointercancel", finish);
+    handle.addEventListener("lostpointercapture", finish);
   }
   return (
+    <div
+      className={className}
+      tabIndex={onMark ? -1 : undefined}
+      onKeyDown={(e) => {
+        if (
+          e.target !== e.currentTarget ||
+          !mark ||
+          !onInsert ||
+          e.nativeEvent.isComposing ||
+          e.ctrlKey ||
+          e.metaKey ||
+          e.altKey
+        )
+          return;
+        if (e.key === "Enter" || e.key.length === 1) {
+          e.preventDefault();
+          onInsert(mark, e.key === "Enter" ? "" : e.key);
+        }
+      }}
+      ref={body}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && onMark) {
+          e.currentTarget.focus({ preventScroll: true });
+          onMark(insertionPoint(e));
+        }
+      }}
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) onInsert?.(insertionPoint(e));
+      }}
+    >
+      {mark && (
+        <i
+          className="insertion"
+          style={{ left: mark.x - origin.x, top: mark.y - origin.y }}
+        />
+      )}
+      {blocks.map((b) => {
+        const r = results.get(b.id),
+          ref = b.kind === "summary" ? results.get(b.target) : undefined;
+        return (
+          <div
+            key={b.id}
+            data-region={b.id}
+            tabIndex={onSelect ? 0 : undefined}
+            role={onSelect ? "group" : undefined}
+            aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
+            className={`block b-${b.kind} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
+            style={{ left: b.x - origin.x, top: b.y - origin.y, width: b.w }}
+            onClick={(e) => {
+              e.stopPropagation();
+              const selection = window.getSelection();
+              onSelect?.(
+                b.id,
+                !(
+                  selection &&
+                  !selection.isCollapsed &&
+                  e.currentTarget.contains(selection.anchorNode)
+                ),
+              );
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onEdit?.(b.id);
+            }}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && e.key === "Enter") {
+                e.preventDefault();
+                onSelect?.(b.id);
+                onEdit?.(b.id);
+              }
+            }}
+          >
+            {onMove && (
+              <button
+                className="drag"
+                aria-label={"Mover " + (b.label || "região")}
+                onPointerDown={(e) => gesture(e, b, "move")}
+              >
+                <GripVertical size={15} aria-hidden="true" />
+              </button>
+            )}
+            {onResize && (
+              <button
+                type="button"
+                className="resize"
+                aria-label={"Redimensionar " + (b.label || "região")}
+                onPointerDown={(e) => gesture(e, b, "resize")}
+              >
+                <MoveHorizontal size={14} aria-hidden="true" />
+              </button>
+            )}
+            {b.kind === "text" &&
+              (b.style === "heading" ? (
+                <h2>{b.text}</h2>
+              ) : (
+                <p className="note">{b.text}</p>
+              ))}
+            {b.kind === "image" && (
+              <>
+                {b.src.startsWith("sketch:") ? (
+                  <div style={{ height: b.height }}>
+                    <Sketch kind={b.src} />
+                  </div>
+                ) : b.src ? (
+                  <img
+                    src={b.src}
+                    alt={b.label || "Imagem incorporada"}
+                    style={{ height: b.height }}
+                  />
+                ) : (
+                  <span className="placeholder">
+                    Selecione uma imagem no inspetor.
+                  </span>
+                )}
+                {b.label && <small>{b.label}</small>}
+              </>
+            )}
+            {b.kind === "equation" && (
+              <>
+                {b.label && <div className="field-label">{b.label}</div>}
+                <EqView b={b} r={r} />
+              </>
+            )}
+            {b.kind === "plot" && (
+              <>
+                <div className="plot-title">
+                  {b.label || "Gráfico XY"}
+                  <span>{b.expression}</span>
+                </div>
+                {r?.plot && (
+                  <Chart
+                    curve={r.plot}
+                    width={b.w - 14}
+                    variable={b.variable}
+                  />
+                )}
+              </>
+            )}
+            {b.kind === "summary" && (
+              <div className="linked">
+                <div>
+                  <small>{b.label || "Resultado vinculado"}</small>
+                  <strong>
+                    {ref?.display ??
+                      (ref?.error
+                        ? "Resultado inválido"
+                        : "Escolha uma equação")}
+                  </strong>
+                </div>
+                {ref?.display && onJump && (
+                  <button
+                    title="Ir à equação de origem"
+                    aria-label="Ir à equação de origem"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onJump?.(b.target);
+                    }}
+                  >
+                    <ArrowUpRight size={17} />
+                  </button>
+                )}
+              </div>
+            )}
+            {r?.error && (
+              <div className="formula-error">
+                <TriangleAlert size={13} />
+                {r.error}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Paper({ doc, page, index, ...actions }: Props) {
+  return (
     <article
-      className={"sheet" + (grid ? " grid" : "")}
+      className={"sheet" + (actions.grid ? " grid" : "")}
       aria-label={"Folha " + (index + 1)}
-      style={{ "--sheet-scale": scale } as CSSProperties}
+      style={{ "--sheet-scale": actions.scale ?? 1 } as CSSProperties}
     >
       <div className="sheet-head">
         <div className="folio-head">
@@ -146,141 +412,12 @@ export function Paper({
         </div>
         <h1>{page.name}</h1>
       </div>
-      <div
+      <RegionLayer
+        {...actions}
         className="page-body"
-        ref={body}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onMark?.(point(e));
-        }}
-        onDoubleClick={(e) => {
-          if (e.target === e.currentTarget) onInsert?.(point(e));
-        }}
-      >
-        {mark && (
-          <i
-            className="insertion"
-            style={{ left: mark.x, top: mark.y - page.startY }}
-          />
-        )}
-        {page.blocks.map((b) => {
-          const r = results.get(b.id),
-            ref = b.kind === "summary" ? results.get(b.target) : undefined;
-          return (
-            <div
-              key={b.id}
-              data-region={b.id}
-              tabIndex={onSelect ? 0 : undefined}
-              role={onSelect ? "group" : undefined}
-              aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
-              className={`block b-${b.kind} ${selected === b.id ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
-              style={{ left: b.x, top: b.y - page.startY, width: b.w }}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelect?.(b.id);
-              }}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                onEdit?.(b.id);
-              }}
-              onKeyDown={(e) => {
-                if (e.target === e.currentTarget && e.key === "Enter") {
-                  e.preventDefault();
-                  onSelect?.(b.id);
-                  onEdit?.(b.id);
-                }
-              }}
-            >
-              {onMove && (
-                <button
-                  className="drag"
-                  aria-label={"Mover " + (b.label || "região")}
-                  onPointerDown={(e) => drag(e, b)}
-                >
-                  <GripVertical size={15} />
-                </button>
-              )}
-              {b.kind === "text" &&
-                (b.style === "heading" ? (
-                  <h2>{b.text}</h2>
-                ) : (
-                  <p className="note">{b.text}</p>
-                ))}
-              {b.kind === "image" && (
-                <>
-                  {b.src.startsWith("sketch:") ? (
-                    <div style={{ height: b.height }}>
-                      <Sketch kind={b.src} />
-                    </div>
-                  ) : b.src ? (
-                    <img
-                      src={b.src}
-                      alt={b.label || "Imagem incorporada"}
-                      style={{ height: b.height }}
-                    />
-                  ) : (
-                    <span className="placeholder">
-                      Selecione uma imagem no inspetor.
-                    </span>
-                  )}
-                  {b.label && <small>{b.label}</small>}
-                </>
-              )}
-              {b.kind === "equation" && (
-                <>
-                  {b.label && <div className="field-label">{b.label}</div>}
-                  <EqView b={b} r={r} />
-                </>
-              )}
-              {b.kind === "plot" && (
-                <>
-                  <div className="plot-title">
-                    {b.label || "Gráfico XY"}
-                    <span>{b.expression}</span>
-                  </div>
-                  {r?.plot && (
-                    <Chart
-                      curve={r.plot}
-                      width={b.w - 14}
-                      variable={b.variable}
-                    />
-                  )}
-                </>
-              )}
-              {b.kind === "summary" && (
-                <div className="linked">
-                  <div>
-                    <small>{b.label || "Resultado vinculado"}</small>
-                    <strong>
-                      {ref?.display ??
-                        (ref?.error
-                          ? "Resultado inválido"
-                          : "Escolha uma equação")}
-                    </strong>
-                  </div>
-                  {ref?.display && (
-                    <button
-                      title="Ir à equação de origem"
-                      aria-label="Ir à equação de origem"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onJump?.(b.target);
-                      }}
-                    >
-                      <ArrowUpRight size={17} />
-                    </button>
-                  )}
-                </div>
-              )}
-              {r?.error && (
-                <div className="formula-error">
-                  <TriangleAlert size={13} />
-                  {r.error}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+        origin={{ x: 0, y: page.startY }}
+        blocks={page.blocks}
+      />
       <footer className="sheet-footer">
         <span>
           <Sigma size={12} /> {doc.title}

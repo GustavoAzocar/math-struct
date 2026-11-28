@@ -5,6 +5,7 @@ import { fromLatex } from "../src/core/latex";
 import {
   blank,
   createBlock,
+  placeBlock,
   type Equation,
   type Worksheet,
 } from "../src/core/model";
@@ -283,5 +284,18 @@ describe("arquivo e notação", () => {
     const r = calculate(d);
     expect(r.get("0")?.display).toBe("0,33");
     expect(r.get("1")?.number).toBe(1);
+  });
+});
+
+describe("inserção automática por posição", () => {
+  it("encontra espaço na coluna visível sem depender das quebras de impressão", () => {
+    const start = createBlock("text", 1500, 2300.5);
+    const obstacle = createBlock("plot", 1490, start.y - 12);
+    const beside = createBlock("plot", start.x + start.w, start.y + 212);
+    const next = placeBlock([beside, obstacle], start)!;
+    expect(next.x).toBe(start.x);
+    expect(next.y).toBe(start.y + 216);
+    expect(start.y).toBe(2300.5);
+    expect(placeBlock([obstacle], start, start.y + 150)).toBeUndefined();
   });
 });

@@ -19,13 +19,13 @@ Abra **http://127.0.0.1:1420**. Para servir a compilação de produção, execut
 
 1. Abra a folha **Viga biapoiada**. Selecione **Vão livre** e mude a expressão no inspetor para `L := 8 m`. O momento máximo passa de 54 para 96 kN·m e o diagrama passa a ter seu pico em 4 m.
 2. Digite `L := 600 cm` e confira o retorno a 54 kN·m. Na equação do momento, ative **Mostrar substituição** e clique em uma das definições usadas para conferir sua origem.
-3. Dê dois cliques em uma equação para abrir o editor matemático. Outra opção é clicar em um espaço livre e começar a digitar. Use a alça da região para arrastá-la e o inspetor para ajustar sua largura.
-4. Crie uma página, insira **Vínculo** e escolha a equação do momento. Selecione o título da página no navegador e use **Subir página** para transformá-la na capa. O vínculo leva à equação em outra página.
+3. Dê dois cliques em uma equação para abrir o editor matemático. Outra opção é clicar em um espaço livre e começar a digitar. A área cresce para a direita e para baixo à medida que você rola. Arraste a alça esquerda para mover uma região e a direita para mudar a largura. O navegador localiza qualquer região do documento.
+4. Selecione **Páginas**, crie uma página, insira **Vínculo** e escolha a equação do momento. Selecione o título da página no navegador e use **Subir página** para transformá-la na capa. O vínculo leva à equação em outra página.
 5. **Salvar** grava um arquivo `.mathstruct`. **Arquivo → Abrir arquivo** restaura a memória. **Exportar PDF** abre a impressão do sistema. Selecione o destino PDF, papel A4, escala de 100% e desative cabeçalhos do navegador quando oferecidos.
 
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 
-O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra as quebras A4 separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
+O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra as quebras A4 separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A impressão usa as folhas da vista **Páginas** e recorta as regiões que ultrapassam suas margens físicas. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
 
 ## Cálculo e revisão
 

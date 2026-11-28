@@ -23,7 +23,7 @@ Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes 
 
 O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
 
-Nesta etapa, o editor exibe uma página de cada vez e a saída A4 mostra a área de papel de cada faixa. As regiões fora dessa área continuam disponíveis no arquivo e no cálculo. [Desenvolvimento da área livre](MVP.md#ms-32)
+A **Área livre** exibe as regiões em suas coordenadas contínuas. Rolar, alternar a grade ou mostrar contornos são operações de visualização. Inserir ou mover uma região nessa vista conserva as quebras de impressão. A vista **Páginas** e o PDF mostram o papel A4 de cada faixa. As regiões além do papel ficam acessíveis na Área livre e pelo navegador de regiões.
 
 ## Migração de uma memória da v0.1
 

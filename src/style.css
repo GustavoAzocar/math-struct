@@ -215,6 +215,7 @@ button.primary:hover:not(:disabled) {
 .inspector {
   background: #fafbfd;
   flex: 0 0 224px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -354,10 +355,16 @@ button.primary:hover:not(:disabled) {
   background: #f7f8fa;
   font-size: 11px;
 }
-.desk-bar > span {
-  display: flex;
-  gap: 7px;
-  align-items: center;
+.desk-bar .view-switch {
+  gap: 3px;
+}
+.desk-bar .view-switch button {
+  padding-inline: 9px;
+  font-size: 12px;
+}
+.page-number {
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
 }
 .desk-bar button {
   height: 25px;
@@ -380,8 +387,38 @@ button.primary:hover:not(:disabled) {
   padding: 23px 11px 35px;
   overscroll-behavior: contain;
 }
+.stage.free-stage {
+  padding: 0;
+  background: white;
+  overflow-anchor: none;
+}
+.free-frame {
+  position: relative;
+  overflow: clip;
+  color: #1e2b40;
+}
+.free-surface {
+  position: absolute;
+  transform-origin: top left;
+}
+.free-body {
+  position: absolute;
+  inset: 0;
+}
+.free-body:focus, .page-body:focus {
+  outline: none;
+}
+.canvas-hint {
+  position: absolute;
+  top: 32px;
+  left: 32px;
+  color: var(--muted);
+  font-size: 13px;
+  pointer-events: none;
+}
 .paper-frame {
   position: relative;
+  overflow: clip;
   margin: 0 auto;
   background: #fff;
   box-shadow:
@@ -398,9 +435,11 @@ button.primary:hover:not(:disabled) {
   background: white;
   color: #1e2b40;
 }
+.free-surface.grid,
 .sheet.grid .page-body {
   background-image: radial-gradient(circle, #cbd0df 0.7px, transparent 0.8px);
   background-size: 8px 8px;
+  background-position: -4px -4px;
 }
 .sheet-head {
   position: absolute;
@@ -483,6 +522,10 @@ button.primary:hover:not(:disabled) {
   outline-offset: 3px;
   overflow: visible;
 }
+.regions-outlined .block {
+  outline-color: #bfc3d1;
+  outline-style: dashed;
+}
 .editor-paper .block:hover {
   outline-color: #dbd7f0;
 }
@@ -490,8 +533,10 @@ button.primary:hover:not(:disabled) {
   outline-color: #8d7ccf;
   background-color: #faf9ff;
   z-index: 2;
+  outline-style: solid;
 }
-.block .drag {
+.block .drag,
+.block .resize {
   position: absolute;
   left: -21px;
   top: -3px;
@@ -504,9 +549,14 @@ button.primary:hover:not(:disabled) {
   cursor: grab;
   padding: 0;
 }
-.block:hover > .drag,
-.block.selected > .drag,
-.block:focus-within > .drag {
+.block .resize {
+  left: auto;
+  right: -21px;
+  cursor: ew-resize;
+}
+.block:hover > :is(.drag, .resize),
+.block.selected > :is(.drag, .resize),
+.block:focus-within > :is(.drag, .resize) {
   display: flex;
 }
 .drag:active {

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   ArrowUpRight,
   ExternalLink,
@@ -10,13 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import {
-  BODY_WIDTH,
-  ordered,
-  type Block,
-  type Sheet,
-  type Worksheet,
-} from "../core/model";
+import { ordered, type Block, type Sheet, type Worksheet } from "../core/model";
 import type { Result } from "../core/engine";
 
 export const kindName = {
@@ -51,9 +46,40 @@ function Field({
     </label>
   );
 }
+function RegionWidth({
+  width,
+  onChange,
+}: {
+  width: number;
+  onChange: (w: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="field">
+      Largura (px)
+      <input
+        type="number"
+        min={90}
+        max={Number.MAX_SAFE_INTEGER}
+        step="any"
+        value={draft ?? width}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const w = e.target.valueAsNumber;
+          if (w >= 90 && w <= Number.MAX_SAFE_INTEGER) onChange(w);
+        }}
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+        }}
+      />
+    </label>
+  );
+}
 interface Props {
   doc: Worksheet;
   page: Sheet;
+  paged: boolean;
   block?: Block;
   results: Map<string, Result>;
   update: (patch: Partial<Block>, key?: string) => void;
@@ -71,6 +97,7 @@ interface Props {
 export function Inspector({
   doc,
   page,
+  paged,
   block: b,
   results,
   update,
@@ -111,36 +138,40 @@ export function Inspector({
             onChange={onDoc}
             max={140}
           />
-          <Field
-            label="Título da página"
-            value={page.name}
-            onChange={onPage}
-            max={140}
-          />
-          <div className="page-actions">
-            <button
-              className="outline"
-              disabled={doc.print.breaks[0].id === page.id}
-              onClick={() => onOrder(-1)}
-            >
-              Subir página
-            </button>
-            <button
-              className="outline"
-              disabled={doc.print.breaks.at(-1)?.id === page.id}
-              onClick={() => onOrder(1)}
-            >
-              Descer página
-            </button>
-          </div>
-          <button
-            className="delete"
-            disabled={doc.print.breaks.length < 2}
-            onClick={onRemovePage}
-          >
-            <Trash2 size={14} />
-            Excluir página
-          </button>
+          {paged && (
+            <>
+              <Field
+                label="Título da página"
+                value={page.name}
+                onChange={onPage}
+                max={140}
+              />
+              <div className="page-actions">
+                <button
+                  className="outline"
+                  disabled={doc.print.breaks[0].id === page.id}
+                  onClick={() => onOrder(-1)}
+                >
+                  Subir página
+                </button>
+                <button
+                  className="outline"
+                  disabled={doc.print.breaks.at(-1)?.id === page.id}
+                  onClick={() => onOrder(1)}
+                >
+                  Descer página
+                </button>
+              </div>
+              <button
+                className="delete"
+                disabled={doc.print.breaks.length < 2}
+                onClick={onRemovePage}
+              >
+                <Trash2 size={14} />
+                Excluir página
+              </button>
+            </>
+          )}
           <p className="hint">
             Selecione uma região da folha para editar suas propriedades.
           </p>
@@ -374,16 +405,7 @@ export function Inspector({
                 </label>
               ))}
             </div>
-            <label className="field">
-              Largura (px)
-              <input
-                type="range"
-                min="90"
-                max={Math.max(BODY_WIDTH, b.w)}
-                value={b.w}
-                onChange={(e) => update({ w: e.target.valueAsNumber }, "width")}
-              />
-            </label>
+            <RegionWidth width={b.w} onChange={(w) => update({ w }, "width")} />
           </details>
           <button className="delete" onClick={onDelete}>
             <Trash2 size={14} />

@@ -6,6 +6,10 @@ export const FORMAT_VERSION = 2;
 export const MAX_PAGES = 60;
 export const MAX_BLOCKS = 650;
 export type BlockKind = "equation" | "text" | "plot" | "image" | "summary";
+export interface Point {
+  x: number;
+  y: number;
+}
 
 interface Base {
   id: string;
@@ -204,30 +208,21 @@ export function createBlock(kind: BlockKind, x: number, y: number): Block {
       return { ...base, kind, target: "" };
   }
 }
-export function placeBlock(page: Sheet, block: Block): Block | undefined {
-  const candidates = [
-    page.startY,
-    ...ordered(page.blocks).map(
-      (b) =>
-        page.startY +
-        Math.ceil((b.y - page.startY + blockHeight(b) + 12) / 8) * 8,
-    ),
-  ];
-  const y = candidates.find(
-    (y) =>
-      y + blockHeight(block) <=
-        Math.min(
-          page.endY,
-          page.startY + BODY_HEIGHT,
-          Number.MAX_SAFE_INTEGER,
-        ) &&
-      page.blocks.every(
-        (b) =>
-          b.x + b.w <= block.x ||
-          block.x + block.w <= b.x ||
-          y >= b.y + blockHeight(b) + 6 ||
-          y + blockHeight(block) <= b.y - 6,
-      ),
-  );
-  return y === undefined ? undefined : { ...block, y };
+// Find the first free vertical interval in the new block's column.
+export function placeBlock(
+  blocks: readonly Block[],
+  block: Block,
+  bottom = Number.MAX_SAFE_INTEGER,
+): Block | undefined {
+  let y = block.y;
+  const height = blockHeight(block);
+  for (const other of ordered(blocks)) {
+    if (y + height + 6 <= other.y) break;
+    if (other.x + other.w <= block.x || block.x + block.w <= other.x) continue;
+    const after = other.y + blockHeight(other);
+    if (y < after + 6) y = block.y + Math.ceil((after + 12 - block.y) / 8) * 8;
+  }
+  return y + height <= Math.min(bottom, Number.MAX_SAFE_INTEGER)
+    ? { ...block, y }
+    : undefined;
 }

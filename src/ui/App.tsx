@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
@@ -6,7 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
-  File,
+  Scan,
   FilePlus2,
   FileText,
   FolderOpen,
@@ -35,6 +36,7 @@ import { isTauri, openNative, saveDocument } from "../core/files";
 import {
   arrangePages,
   blank,
+  BODY_HEIGHT,
   clamp,
   createBlock,
   MAX_BLOCKS,
@@ -49,12 +51,14 @@ import {
   validPageStarts,
   type Block,
   type BlockKind,
+  type Point,
   type Worksheet,
 } from "../core/model";
 import { beam, oscillator } from "../data/examples";
 import { Inspector, kindName, WelcomeHints } from "./Inspector";
 import { PrintMath, VisualEditor } from "./MathView";
-import { Paper, type Point } from "./Paper";
+import { Paper, type RegionProps } from "./Paper";
+import { FreeCanvas, type FreeCanvasHandle } from "./FreeCanvas";
 import { useDocument } from "./useDocument";
 
 type Modal = "help" | "examples" | "replace" | null;
@@ -74,6 +78,12 @@ export function App() {
   const [pageId, setPageId] = useState(doc.print.breaks[0].id),
     [selection, setSelection] = useState(""),
     [insp, setInsp] = useState(false);
+  const [free, setFree] = useState(true);
+  const [outlines, setOutlines] = useState(false);
+  const [printing, setPrinting] = useState(
+    () => window.matchMedia("print").matches,
+  );
+  const canvas = useRef<FreeCanvasHandle>(null);
   const [side, setSide] = useState(() => window.innerWidth >= 850),
     [grid, setGrid] = useState(false),
     [fileMenu, setFileMenu] = useState(false);
@@ -86,8 +96,20 @@ export function App() {
   const pages = useMemo(() => projectPages(doc), [doc]);
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
-  const selected = page.blocks.find((b) => b.id === selection);
   const blocks = doc.blocks;
+  const viewBlocks = free ? blocks : page.blocks;
+  const selected = viewBlocks.find((b) => b.id === selection);
+  const navigation = useMemo(
+    () =>
+      ordered(viewBlocks).filter(
+        (b) =>
+          free ||
+          (b.kind === "text" && b.style === "heading") ||
+          b.kind === "plot" ||
+          b.kind === "summary",
+      ),
+    [free, viewBlocks],
+  );
   const results = useMemo(() => calculate({ blocks }), [blocks]);
   const errors = [...results.values()].filter((r) => r.error).length;
   const stage = useRef<HTMLDivElement>(null),
@@ -100,11 +122,12 @@ export function App() {
   const saveInProgress = useRef(false),
     session = useRef(0);
   const pending = useRef<(() => void) | null>(null);
-  const scale =
-    Math.max(
-      0.24,
-      Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
-    ) * zoom;
+  const scale = free
+    ? zoom
+    : Math.max(
+        0.24,
+        Math.min(1, (available - (available < 580 ? 22 : 62)) / PAGE_WIDTH),
+      ) * zoom;
   const editBlock = doc.blocks.find((b) => b.id === editor);
   useEffect(() => {
     if (!stage.current) return;
@@ -113,7 +136,7 @@ export function App() {
     );
     observer.observe(stage.current);
     return () => observer.disconnect();
-  }, []);
+  }, [free]);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(""), 4800);
@@ -170,11 +193,31 @@ export function App() {
     if (window.innerWidth < 850) setSide(false);
     stage.current?.scrollTo({ top: 0, left: 0 });
   }
+  function revealRegion(point: Point) {
+    // Opening the inspector can change the viewport during the same click.
+    const documentSession = session.current;
+    requestAnimationFrame(() => {
+      if (session.current === documentSession) canvas.current?.reveal(point);
+    });
+  }
+  function changeView(nextFree: boolean) {
+    if (nextFree === free) return;
+    setFree(nextFree);
+    setMark(null);
+    if (selected) {
+      setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, selected.y)].id);
+      if (nextFree) revealRegion(selected);
+    }
+  }
   function jump(id: string) {
     const b = doc.blocks.find((b) => b.id === id);
     if (!b) return;
     setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
     choose(id);
+    if (free) {
+      revealRegion(b);
+      return;
+    }
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(
@@ -185,6 +228,7 @@ export function App() {
   }
   function reset(next: Worksheet, location: string | null = null) {
     session.current++;
+    setFree(true);
     dispatch({ type: "reset", doc: next });
     saved.current = next;
     path.current = location;
@@ -279,14 +323,28 @@ export function App() {
       setNotice("Limite de 650 regiões atingido.");
       return;
     }
-    const b = {
-      ...createBlock(kind, point?.x ?? 0, point?.y ?? page.startY),
-      ...extra,
-    } as Block;
-    const placed = point ? b : placeBlock(page, b);
+    const start = point ??
+      (free ? canvas.current?.insertionPoint() : null) ?? {
+        x: 0,
+        y: page.startY,
+      };
+    const b = { ...createBlock(kind, start.x, start.y), ...extra } as Block;
+    const placed = point
+      ? b
+      : placeBlock(
+          viewBlocks,
+          b,
+          free ? undefined : Math.min(page.endY, page.startY + BODY_HEIGHT),
+        );
     if (placed) {
       edit((d) => ({ ...d, blocks: [...d.blocks, placed] }));
       setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, placed.y)].id);
+      if (free) revealRegion(placed);
+    } else if (free) {
+      setNotice(
+        "Não há espaço nesta posição. Escolha outro ponto na área livre.",
+      );
+      return;
     } else if (!addPage(b)) return;
     choose(b.id);
     if (b.kind === "equation" && !b.source) setEditor(b.id);
@@ -302,7 +360,7 @@ export function App() {
     }
   }
   function openEditor(id: string) {
-    const b = page.blocks.find((v) => v.id === id);
+    const b = viewBlocks.find((v) => v.id === id);
     if (!b) return;
     choose(id);
     if (b.kind === "equation") setEditor(id);
@@ -385,6 +443,20 @@ export function App() {
       setNotice(problem(e));
     }
   }
+  useEffect(() => {
+    const media = window.matchMedia("print");
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    const changed = () => setPrinting(media.matches);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    media.addEventListener("change", changed);
+    return () => {
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+      media.removeEventListener("change", changed);
+    };
+  }, []);
   function print() {
     setFileMenu(false);
     window.print();
@@ -432,22 +504,10 @@ export function App() {
         dispatch({ type: k === "y" || e.shiftKey ? "redo" : "undo" });
         return;
       }
-      if (k === "delete" && selected) {
+      if (k === "delete" && selected && window.getSelection()?.isCollapsed) {
         e.preventDefault();
         remove();
         return;
-      }
-      if (
-        !control &&
-        !e.altKey &&
-        mark &&
-        (e.key.length === 1 || e.key === "Enter")
-      ) {
-        e.preventDefault();
-        const id = add("equation", mark, {
-          source: e.key === "Enter" ? "" : e.key,
-        });
-        if (id) setEditor(id);
       }
     }
     window.addEventListener("keydown", keys);
@@ -456,6 +516,26 @@ export function App() {
   const chooseExample = (fn: () => Worksheet) => {
     setModal(null);
     replace(() => reset(fn()));
+  };
+  const regionActions: RegionProps = {
+    results,
+    selected: selection,
+    grid,
+    mark,
+    scale,
+    onSelect: choose,
+    onEdit: openEditor,
+    onJump: jump,
+    onMove: (id, x, y) => updateId(id, { x, y }),
+    onResize: (id, w) => updateId(id, { w }),
+    onMark: (p) => {
+      setSelection("");
+      setMark(p);
+    },
+    onInsert: (p, source = "") => {
+      const id = add("equation", p, { source });
+      if (id) setEditor(id);
+    },
   };
   return (
     <div className="app" onBlurCapture={() => dispatch({ type: "end" })}>
@@ -480,7 +560,11 @@ export function App() {
             <Save size={15} />
             <span>Salvar</span>
           </button>
-          <button className="primary" onClick={print}>
+          <button
+            className="primary"
+            title="Imprimir as folhas A4 da vista Páginas"
+            onClick={print}
+          >
             <Printer size={16} />
             <span>Exportar PDF</span>
           </button>
@@ -595,55 +679,64 @@ export function App() {
               </button>
             </div>
             <div className="nav-body">
-              <div className="nav-section">
-                Páginas <span>{pages.length}</span>
+              {!free && (
+                <>
+                  <div className="nav-section">
+                    Páginas <span>{pages.length}</span>
+                  </div>
+                  <div className="page-list">
+                    {pages.map((p, i) => (
+                      <button
+                        className={p.id === page.id ? "current" : ""}
+                        key={p.id}
+                        onClick={() => {
+                          pageTo(p.id);
+                          setInsp(true);
+                        }}
+                      >
+                        <FileText size={15} />
+                        <span>{p.name}</span>
+                        <small>{String(i + 1).padStart(2, "0")}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <WelcomeHints onNewPage={() => addPage()} />
+                </>
+              )}
+              <div className={"nav-section" + (free ? "" : " outline-head")}>
+                {free ? (
+                  <>
+                    Regiões <span>{blocks.length}</span>
+                  </>
+                ) : (
+                  "Nesta página"
+                )}
               </div>
-              <div className="page-list">
-                {pages.map((p, i) => (
-                  <button
-                    className={p.id === page.id ? "current" : ""}
-                    key={p.id}
-                    onClick={() => {
-                      pageTo(p.id);
-                      setInsp(true);
-                    }}
-                  >
-                    <FileText size={15} />
-                    <span>{p.name}</span>
-                    <small>{String(i + 1).padStart(2, "0")}</small>
-                  </button>
-                ))}
-              </div>
-              <WelcomeHints onNewPage={() => addPage()} />
-              <div className="nav-section outline-head">Nesta página</div>
               <div className="outline-list">
-                {ordered(page.blocks)
-                  .filter(
-                    (b) =>
-                      (b.kind === "text" && b.style === "heading") ||
-                      b.kind === "plot" ||
-                      b.kind === "summary",
-                  )
-                  .map((b) => (
+                {navigation.map((b) => {
+                  const Icon = instruments.find(
+                    (instrument) => instrument.kind === b.kind,
+                  )!.Icon;
+                  const name =
+                    b.label ||
+                    (b.kind === "text"
+                      ? b.text
+                      : b.kind === "equation"
+                        ? b.source
+                        : "") ||
+                    kindName[b.kind];
+                  return (
                     <button
                       key={b.id}
+                      title={name}
                       onClick={() => jump(b.id)}
                       className={selection === b.id ? "current" : ""}
                     >
-                      {b.kind === "plot" ? (
-                        <ChartSpline size={14} />
-                      ) : b.kind === "summary" ? (
-                        <Link2 size={14} />
-                      ) : (
-                        <span className="hash">#</span>
-                      )}
-                      <span>
-                        {b.kind === "text"
-                          ? b.text
-                          : b.label || kindName[b.kind]}
-                      </span>
+                      <Icon size={14} aria-hidden="true" />
+                      <span>{name}</span>
                     </button>
-                  ))}
+                  );
+                })}
               </div>
               <div className="nav-section outline-head">Exemplos</div>
               <button
@@ -670,16 +763,50 @@ export function App() {
         )}
         <section className="desk">
           <div className="desk-bar">
-            <span>
-              <File size={14} />
-              Página {pageIndex + 1} de {pages.length}
-            </span>
+            <div
+              className="view-switch"
+              role="group"
+              aria-label="Vista do documento"
+            >
+              <button
+                aria-pressed={free}
+                className={free ? "active" : ""}
+                onClick={() => changeView(true)}
+              >
+                Área livre
+              </button>
+              <button
+                aria-pressed={!free}
+                className={!free ? "active" : ""}
+                onClick={() => changeView(false)}
+              >
+                Páginas
+              </button>
+              {!free && (
+                <span className="page-number">
+                  {pageIndex + 1} / {pages.length}
+                </span>
+              )}
+            </div>
             <div>
+              {free && (
+                <button
+                  className={outlines ? "active" : ""}
+                  title="Contornos das regiões"
+                  aria-label="Alternar contornos das regiões"
+                  aria-pressed={outlines}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setOutlines(!outlines)}
+                >
+                  <Scan size={15} />
+                </button>
+              )}
               <button
                 className={grid ? "active" : ""}
                 title="Grade"
                 aria-label="Alternar grade"
                 aria-pressed={grid}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setGrid(!grid)}
               >
                 <Grid2X2 size={15} />
@@ -696,7 +823,7 @@ export function App() {
               </button>
               <button
                 className="zoom"
-                title="Ajustar à largura"
+                title={free ? "Zoom de 100%" : "Ajustar à largura"}
                 onClick={() => setZoom(1)}
               >
                 {Math.round(scale * 100)}%
@@ -712,40 +839,49 @@ export function App() {
               </button>
             </div>
           </div>
-          <div className="stage" ref={stage}>
-            <div
-              className="paper-frame editor-paper"
-              style={{ width: PAGE_WIDTH * scale, height: PAGE_HEIGHT * scale }}
-            >
-              <Paper
-                doc={doc}
-                page={page}
-                index={pageIndex}
-                results={results}
-                selected={selection}
-                grid={grid}
-                mark={mark}
-                scale={scale}
-                onSelect={choose}
-                onEdit={openEditor}
-                onMove={(id, x, y) => updateId(id, { x, y })}
-                onMark={(p) => {
-                  setSelection("");
-                  setMark(p);
+          {free ? (
+            <FreeCanvas
+              key={session.current}
+              ref={canvas}
+              blocks={blocks}
+              outlines={outlines}
+              {...regionActions}
+            />
+          ) : (
+            <div className="stage" ref={stage}>
+              <div
+                className="paper-frame editor-paper"
+                style={{
+                  width: PAGE_WIDTH * scale,
+                  height: PAGE_HEIGHT * scale,
                 }}
-                onInsert={(p) => add("equation", p)}
-                onJump={jump}
-              />
+              >
+                <Paper
+                  doc={doc}
+                  page={page}
+                  index={pageIndex}
+                  {...regionActions}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </section>
         {insp && (
           <Inspector
             doc={doc}
             page={page}
+            paged={!free}
             block={selected}
             results={results}
-            update={(patch, g) => selected && updateId(selected.id, patch, g)}
+            update={(patch, g) => {
+              if (!selected) return;
+              updateId(selected.id, patch, g);
+              if (free && (patch.x !== undefined || patch.y !== undefined))
+                canvas.current?.reveal({
+                  x: patch.x ?? selected.x,
+                  y: patch.y ?? selected.y,
+                });
+            }}
             onOrder={orderPage}
             onRemovePage={removePage}
             onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
@@ -769,7 +905,7 @@ export function App() {
           {errors ? <ListX size={14} /> : <CheckCircle2 size={14} />}{" "}
           {errors ? errors + " região(ões) com erro" : "Cálculos atualizados"}
         </span>
-        <span className="status-count">{page.blocks.length} regiões</span>
+        <span className="status-count">{viewBlocks.length} regiões</span>
         <span className="draft-status">{draftStatus}</span>
         <span>v0.1.0</span>
       </footer>
@@ -882,9 +1018,10 @@ export function App() {
             ) : (
               <>
                 <p>
-                  Clique em uma área livre e comece a digitar. Um duplo clique
-                  abre o editor matemático. Arraste a alça de uma região para
-                  reposicioná-la.
+                  Clique no espaço livre e digite uma equação ou escolha uma
+                  ferramenta para inserir no ponto marcado. Use a alça esquerda
+                  para mover a região e a direita para ajustar a largura. A
+                  vista Páginas mostra as folhas A4 da impressão.
                 </p>
                 <dl className="shortcuts">
                   {[
@@ -904,7 +1041,7 @@ export function App() {
                   ))}
                 </dl>
                 <p className="hint">
-                  As contas seguem as páginas de cima para baixo e, na mesma
+                  As contas seguem as regiões de cima para baixo e, na mesma
                   linha, da esquerda para a direita. Use um vínculo para
                   apresentar um resultado em outra página.
                 </p>
@@ -913,13 +1050,21 @@ export function App() {
           </section>
         </div>
       )}
-      <PrintMath.Provider value={true}>
-        <div className="print-pages" aria-hidden="true">
-          {pages.map((p, i) => (
-            <Paper key={p.id} doc={doc} page={p} index={i} results={results} />
-          ))}
-        </div>
-      </PrintMath.Provider>
+      {printing && (
+        <PrintMath.Provider value={true}>
+          <div className="print-pages" aria-hidden="true">
+            {pages.map((p, i) => (
+              <Paper
+                key={p.id}
+                doc={doc}
+                page={p}
+                index={i}
+                results={results}
+              />
+            ))}
+          </div>
+        </PrintMath.Provider>
+      )}
     </div>
   );
 }
