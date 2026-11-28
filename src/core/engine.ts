@@ -9,6 +9,8 @@ import { fromLatex } from "./latex";
 
 import {
   builtins,
+  canonicalNames,
+  reservedName,
   constants,
   greekNames,
   identifier,
@@ -42,6 +44,20 @@ function outputUnit(raw: string) {
   if (u === "1") return "";
   return u;
 }
+export type SymbolRole =
+  | "variable"
+  | "parameter"
+  | "unit"
+  | "constant"
+  | "function"
+  | "builtin"
+  | "unresolved";
+export interface SymbolUse {
+  name: string;
+  role: SymbolRole;
+  definitionId?: string;
+  explicit?: boolean;
+}
 export interface Binding {
   id: string;
   pending?: boolean;
@@ -51,6 +67,7 @@ export interface Binding {
 }
 export type Scope = Map<string, Binding>;
 interface DefinitionReferences {
+  symbols: SymbolUse[];
   dependencies: Map<string, string>;
   // Includes all origins when a call reads two definitions of the same symbol.
   definitionIds: Set<string>;
@@ -211,23 +228,61 @@ function recordDefinition(
   refs.dependencies.set(name, id);
   refs.definitionIds.add(id);
 }
+function recordSymbol(refs: DefinitionReferences, use: SymbolUse) {
+  if (
+    !refs.symbols.some(
+      (s) =>
+        s.name === use.name &&
+        s.role === use.role &&
+        s.definitionId === use.definitionId &&
+        s.explicit === use.explicit,
+    )
+  )
+    refs.symbols.push(use);
+}
 function symbol(
   name: string,
   scope: Scope,
   refs: DefinitionReferences,
 ): Scalar {
-  if (name.startsWith("u__")) return unitQuantity(name.slice(3));
+  if (name.startsWith("u__")) {
+    recordSymbol(refs, { name: name.slice(3), role: "unit", explicit: true });
+    return unitQuantity(name.slice(3));
+  }
+  const explicit = name.startsWith("v__");
+  if (explicit) name = name.slice(3);
   const binding = scope.get(name);
   if (binding) {
-    if (binding.pending) throw new UnresolvedName(name, binding.id);
+    if (binding.pending) {
+      recordSymbol(refs, {
+        name,
+        role: "unresolved",
+        definitionId: binding.id,
+        explicit,
+      });
+      throw new UnresolvedName(name, binding.id);
+    }
+    recordSymbol(refs, {
+      name,
+      role: binding.id ? "variable" : "parameter",
+      ...(binding.id ? { definitionId: binding.id } : {}),
+      explicit,
+    });
     recordDefinition(refs, name, binding.id);
     if (binding.error) throw new Error(`A definição de ${name} contém erro.`);
     if (binding.value === undefined)
       throw new Error(`Informe os argumentos de ${name}.`);
     return binding.value;
   }
-  if (constants.has(name)) return constants.get(name)!;
-  if (isUnitName(name)) return unitQuantity(name);
+  if (!explicit && constants.has(name)) {
+    recordSymbol(refs, { name, role: "constant" });
+    return constants.get(name)!;
+  }
+  if (!explicit && isUnitName(name)) {
+    recordSymbol(refs, { name, role: "unit", explicit: false });
+    return unitQuantity(name);
+  }
+  recordSymbol(refs, { name, role: "unresolved", explicit });
   throw new UnresolvedName(name);
 }
 function resolveFunction(
@@ -236,6 +291,11 @@ function resolveFunction(
   refs: DefinitionReferences,
 ) {
   const binding = scope.get(name);
+  recordSymbol(refs, {
+    name,
+    role: !binding || binding.pending ? "unresolved" : "function",
+    ...(binding?.id ? { definitionId: binding.id } : {}),
+  });
   if (!binding || binding.pending) throw new UnresolvedName(name, binding?.id);
   recordDefinition(refs, name, binding.id);
   if (!binding.fn || binding.error)
@@ -264,7 +324,10 @@ function visit(
   if (node.type === "FunctionNode" && typeof node.fn === "object") {
     const name = node.fn.name,
       args = node.args!.map(next);
-    if (builtins.has(name)) return finite(builtin(name, args));
+    if (builtins.has(name)) {
+      recordSymbol(refs, { name, role: "builtin" });
+      return finite(builtin(name, args));
+    }
     const fn = resolveFunction(name, scope, refs);
     if (args.length !== fn.params.length)
       throw new Error(`${name} requer ${fn.params.length} argumento(s).`);
@@ -284,11 +347,21 @@ function references(
   depth = 0,
 ) {
   if (depth > 64) throw new Error("Expressão muito profunda.");
-  if (n.type === "SymbolNode" && !params.includes(n.name!))
+  if (n.type === "SymbolNode" && !params.includes(n.name!.replace(/^v__/, "")))
     symbol(n.name!, scope, refs);
+  else if (
+    n.type === "SymbolNode" &&
+    params.includes(n.name!.replace(/^v__/, ""))
+  )
+    recordSymbol(refs, {
+      name: n.name!.replace(/^v__/, ""),
+      role: "parameter",
+      explicit: n.name!.startsWith("v__"),
+    });
   else if (n.type === "FunctionNode" && typeof n.fn === "object") {
     const name = n.fn.name;
     if (!builtins.has(name)) resolveFunction(name, scope, refs);
+    else recordSymbol(refs, { name, role: "builtin" });
   } else if (
     !["SymbolNode", "ConstantNode", "OperatorNode", "ParenthesisNode"].includes(
       n.type,
@@ -329,20 +402,27 @@ export function tex(
   replacing = false,
   parent = 0,
   product: Equation["product"] = "dot",
+  semantic = false,
 ): string {
   function write(n: MathNode, parent = 0): string {
     if (n.type === "ParenthesisNode") return write(n.content!, parent);
     if (n.type === "ConstantNode") return inputNumber(n.value!);
     if (n.type === "SymbolNode") {
-      const name = n.name!,
-        b = scope?.get(name);
-      if (replacing && b?.value !== undefined) {
+      const token = n.name!,
+        forcedVariable = token.startsWith("v__"),
+        forcedUnit = token.startsWith("u__");
+      const name = forcedVariable || forcedUnit ? token.slice(3) : token;
+      const b = scope?.get(name);
+      if (replacing && !forcedUnit && b?.value !== undefined) {
         const v = measure(b.value);
         return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
       }
-      if (name.startsWith("u__") || (scope && isUnitName(name) && !b))
-        return texUnit(name.replace(/^u__/, ""));
-      return mathName(name);
+      const unit =
+        forcedUnit || (!forcedVariable && scope && isUnitName(name) && !b);
+      const out = unit ? texUnit(name) : mathName(name);
+      if (!semantic || (!forcedUnit && !forcedVariable)) return out;
+      const role = forcedUnit ? "unit" : "variable";
+      return "\\htmlData{ms-role=" + role + "}{" + out + "}";
     }
     const args = n.args!;
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
@@ -388,19 +468,26 @@ function statementLatex(
   n: MathNode,
   scope?: Scope,
   product?: Equation["product"],
+  semantic = false,
 ) {
+  const label = mathName;
   const left = s.name
-    ? mathName(s.name) +
-      (s.params
-        ? "\\left(" + s.params.map(mathName).join(";") + "\\right)"
-        : "") +
+    ? label(s.name) +
+      (s.params ? "\\left(" + s.params.map(label).join(";") + "\\right)" : "") +
       "\\coloneq "
     : "";
-  return left + tex(n, scope, false, 0, product);
+  return left + tex(n, scope, false, 0, product, semantic);
 }
-export function expressionLatex(source: string, scope?: Scope) {
+export function expressionLatex(
+  source: string,
+  scope?: Scope,
+  semantic = true,
+) {
   const s = statement(source);
-  return statementLatex(s, tree(s.body), scope) + (s.evaluate ? "=" : "");
+  return (
+    statementLatex(s, tree(s.body), scope, undefined, semantic) +
+    (s.evaluate ? "=" : "")
+  );
 }
 function message(e: unknown) {
   if (e instanceof UnresolvedName) return e.message;
@@ -436,6 +523,7 @@ function definitionName(b: Equation) {
 function equation(b: Equation, scope: Scope): Result {
   const result: Result = {
     latex: "",
+    symbols: [],
     dependencies: new Map(),
     definitionIds: new Set(),
   };
@@ -485,11 +573,13 @@ function equation(b: Equation, scope: Scope): Result {
 function graph(b: Plot, scope: Scope): Result {
   const result: Result = {
     latex: "",
+    symbols: [],
     dependencies: new Map(),
     definitionIds: new Set(),
   };
   try {
-    if (!identifier.test(b.variable))
+    const variable = canonicalNames(b.variable);
+    if (!identifier.test(variable) || reservedName(variable))
       throw new Error("Informe a variável do eixo horizontal.");
     const budget = { left: 125000 };
     const first = visit(tree(b.start), scope, result, budget),
@@ -501,14 +591,14 @@ function graph(b: Plot, scope: Scope): Result {
         "O fim do domínio precisa ser maior que o início e usar uma unidade compatível.",
       );
     const n = tree(b.expression);
-    references(n, scope, [b.variable], result);
+    references(n, scope, [variable], result);
     const points: Curve["points"] = [],
       local = new Map(scope);
     let yUnit: string | undefined = b.yUnit || undefined,
       cause = "";
     for (let i = 0; i <= 80; i++) {
       const x = lo.n + ((hi.n - lo.n) * i) / 80;
-      local.set(b.variable, {
+      local.set(variable, {
         id: "",
         value: lo.u ? math.multiply(x, unitScale(lo.u)) : x,
       });

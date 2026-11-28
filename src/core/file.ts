@@ -9,6 +9,7 @@ import {
   uid,
   validPageStarts,
   type Block,
+  type MathAppearance,
   type PageBreak,
   type Worksheet,
 } from "./model";
@@ -73,9 +74,33 @@ function readBlock(
         throw new Error("Apresentação do produto inválida.");
       if (b.sourceFormat !== undefined && b.sourceFormat !== "latex")
         throw new Error("Formato de rascunho desconhecido.");
+      let appearance: MathAppearance | undefined;
+      if (b.appearance !== undefined) {
+        const a = obj(b.appearance);
+        if (
+          a.font !== undefined &&
+          a.font !== "serif" &&
+          a.font !== "sans-serif"
+        )
+          throw new Error("Fonte matemática inválida.");
+        if (a.bold !== undefined && typeof a.bold !== "boolean")
+          throw new Error("Negrito inválido.");
+        if (
+          a.color !== undefined &&
+          (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color))
+        )
+          throw new Error("Cor matemática inválida.");
+        appearance = {
+          ...(a.font === undefined ? {} : { font: a.font }),
+          ...(a.size === undefined ? {} : { size: num(a.size, 10, 48) }),
+          ...(a.color === undefined ? {} : { color: a.color as string }),
+          ...(a.bold === undefined ? {} : { bold: a.bold as boolean }),
+        };
+      }
       return {
         ...base,
         kind: b.kind,
+        ...(appearance === undefined ? {} : { appearance }),
         ...(b.product === undefined ? {} : { product: b.product }),
         ...(b.sourceFormat === undefined
           ? {}

@@ -1,3 +1,4 @@
+import { SymbolMeanings } from "./SymbolTools";
 import { useState } from "react";
 import { manualLineBreak } from "./InlineEditor";
 import {
@@ -244,6 +245,74 @@ export function Inspector({
                   <option value="juxtaposed">Sem sinal</option>
                 </select>
               </label>
+              <details className="math-appearance">
+                <summary>Apresentação matemática</summary>
+                <label className="field">
+                  Fonte matemática
+                  <select
+                    aria-label="Fonte matemática"
+                    value={b.appearance?.font ?? "serif"}
+                    onChange={(e) =>
+                      update({
+                        appearance: {
+                          ...b.appearance,
+                          font: e.target.value as "serif" | "sans-serif",
+                        },
+                      })
+                    }
+                  >
+                    <option value="serif">Serifada</option>
+                    <option value="sans-serif">Sem serifa</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Tamanho da fórmula (px)
+                  <input
+                    type="number"
+                    min="10"
+                    max="48"
+                    value={b.appearance?.size ?? 19}
+                    onChange={(e) => {
+                      const size = e.target.valueAsNumber;
+                      if (Number.isFinite(size) && size >= 10 && size <= 48)
+                        update(
+                          { appearance: { ...b.appearance, size } },
+                          "math-size",
+                        );
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  Cor da fórmula
+                  <input
+                    type="color"
+                    value={b.appearance?.color ?? "#1e2b40"}
+                    onChange={(e) =>
+                      update(
+                        {
+                          appearance: {
+                            ...b.appearance,
+                            color: e.target.value,
+                          },
+                        },
+                        "math-color",
+                      )
+                    }
+                  />
+                </label>
+                <label className="switch">
+                  <input
+                    type="checkbox"
+                    checked={b.appearance?.bold ?? false}
+                    onChange={(e) =>
+                      update({
+                        appearance: { ...b.appearance, bold: e.target.checked },
+                      })
+                    }
+                  />
+                  <span>Negrito na fórmula</span>
+                </label>
+              </details>
               <label className="switch">
                 <input
                   type="checkbox"
@@ -396,6 +465,15 @@ export function Inspector({
                 </p>
               )}
             </>
+          )}
+          {r && r.symbols.length > 0 && (
+            <section
+              className="symbol-inspection"
+              aria-label="Símbolos da expressão"
+            >
+              <h3>Símbolos da expressão</h3>
+              <SymbolMeanings uses={r.symbols} onJump={onJump} />
+            </section>
           )}
           {nextDefinition && (
             <button

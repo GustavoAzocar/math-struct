@@ -1021,6 +1021,7 @@ export function App() {
   };
   const regionActions: RegionProps = {
     results,
+    symbolDocument: doc,
     guides,
     rulers,
     rulerUnit,

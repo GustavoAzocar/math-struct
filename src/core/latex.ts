@@ -1,4 +1,10 @@
-import { canonicalLinear, greekNames, isUnitName } from "./syntax";
+import {
+  canonicalLinear,
+  greekNames,
+  isUnitName,
+  constants,
+  identifier,
+} from "./syntax";
 
 const words = new Map(
   Object.entries({
@@ -29,16 +35,23 @@ const styledNames = new Set([
   "text",
   "mathnormal",
   "mathbf",
+  "mathsf",
+  "mathtt",
+  "mathcal",
+  "mathbb",
+  "boldsymbol",
+  "bm",
   "mathbin",
   "mathrel",
   "mathpunct",
 ]);
-export function fromLatex(latex: string): string {
+export function fromLatex(latex: string, semantic = false): string {
   const s = latex
     .replace(/\\(?:left|right|mleft|mright)\b/g, "")
     .replace(/\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, " ")
     .replaceAll("{,}", ",");
   let i = 0;
+  let role: string | undefined;
   function group(depth: number): string {
     while (s[i] === " ") i++;
     if (i >= s.length || s[i] === "}") throw new Error("Expressão incompleta.");
@@ -80,9 +93,78 @@ export function fromLatex(latex: string): string {
     }
     if (cmd === "placeholder")
       throw new Error("Preencha o espaço vazio da fórmula.");
+    if (cmd === "htmlData") {
+      const attribute = group(depth);
+      const match = /^ms-role=(auto|variable|unit|constant)$/.exec(attribute);
+      if (!match) throw new Error("Marcação de símbolo desconhecida.");
+      const previousRole = role;
+      role = match[1];
+      const name = group(depth).trim();
+      role = previousRole;
+      if (!identifier.test(name))
+        throw new Error("A marcação de papel deve conter um único nome.");
+      if (match[1] === "unit") return " @" + name;
+      if (match[1] === "variable") return " $" + name;
+      if (match[1] === "constant" && !constants.has(name))
+        throw new Error("Constante desconhecida: " + name);
+      return name;
+    }
+    if (["textcolor", "colorbox"].includes(cmd)) {
+      group(depth);
+      return group(depth);
+    }
+    if (cmd === "color") {
+      group(depth);
+      return "";
+    }
+    if (
+      [
+        "tiny",
+        "scriptsize",
+        "footnotesize",
+        "small",
+        "normalsize",
+        "large",
+        "Large",
+        "LARGE",
+        "huge",
+        "Huge",
+      ].includes(cmd)
+    )
+      return "";
+    if (
+      [
+        "acute",
+        "grave",
+        "hat",
+        "tilde",
+        "bar",
+        "ddot",
+        "dot",
+        "breve",
+        "check",
+      ].includes(cmd)
+    ) {
+      const accents: Record<string, string> = {
+        acute: "\u0301",
+        grave: "\u0300",
+        hat: "\u0302",
+        tilde: "\u0303",
+        bar: "\u0304",
+        ddot: "\u0308",
+        dot: "\u0307",
+        breve: "\u0306",
+        check: "\u030c",
+      };
+      const base = group(depth);
+      if (!/^\p{L}$/u.test(base))
+        throw new Error("Acento de identificador inválido.");
+      return (base + accents[cmd]).normalize("NFC");
+    }
     if (styledNames.has(cmd)) {
       const name = group(depth);
-      if (cmd === "mathrm" && isUnitName(name)) return " @" + name;
+      if (!semantic && !role && cmd === "mathrm" && isUnitName(name))
+        return " @" + name;
       return name;
     }
     if (greekNames.has(cmd)) return (adjacent ? " " : "") + cmd;

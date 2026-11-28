@@ -10,6 +10,8 @@ import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
 import { expressionLatex } from "../core/engine";
+import { SymbolTools } from "./SymbolTools";
+import type { Worksheet, MathAppearance } from "../core/model";
 import { statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
 
@@ -19,7 +21,20 @@ declare global {
     MathLive?: { convertLatexToMathMl: (latex: string) => string };
   }
 }
-export function MathView({ latex }: { latex: string }) {
+export function styledMath(latex: string, appearance?: MathAppearance) {
+  if (appearance?.bold) latex = "\\boldsymbol{" + latex + "}";
+  if (appearance?.font === "sans-serif") latex = "\\mathsf{" + latex + "}";
+  if (appearance?.color)
+    latex = "\\textcolor{" + appearance.color + "}{" + latex + "}";
+  return latex;
+}
+export function MathView({
+  latex,
+  appearance,
+}: {
+  latex: string;
+  appearance?: MathAppearance;
+}) {
   // Static MathML is materialized even on pages outside the editor viewport.
   // The supplied TeX comes only from the worksheet's validated syntax tree.
   if (useContext(PrintMath)) {
@@ -28,7 +43,7 @@ export function MathView({ latex }: { latex: string }) {
       convert &&
       latex
         .split(/\\coloneq\s*/)
-        .map((part) => convert(part))
+        .map((part) => convert(styledMath(part, appearance)))
         .join("<mo>:=</mo>");
     if (!mathml) return <code>{latex}</code>;
     return (
@@ -43,6 +58,7 @@ export function MathView({ latex }: { latex: string }) {
       />
     );
   }
+  latex = styledMath(latex, appearance);
   return createElement(
     "math-span",
     { key: latex, "aria-hidden": "true" },
@@ -55,8 +71,15 @@ export function VisualEditor({
   onDraft,
   onNext,
   target,
+  symbolDocument,
+  appearance,
   ...actions
-}: ActiveEditor & { source: string; sourceFormat?: "latex" }) {
+}: ActiveEditor & {
+  source: string;
+  sourceFormat?: "latex";
+  appearance?: MathAppearance;
+  symbolDocument?: Worksheet;
+}) {
   const host = useRef<HTMLDivElement>(null),
     field = useRef<MathfieldElement | null>(null);
   const [error, setError] = useState(""),
@@ -65,6 +88,9 @@ export function VisualEditor({
     [mode, setMode] = useState<"visual" | "linear">(
       target.linear ? "linear" : "visual",
     );
+  const [liveSource, setLiveSource] = useState(
+    sourceFormat === "latex" ? "" : source,
+  );
   const rawLatex = useRef(sourceFormat === "latex");
   const draft = useRef(source),
     initialLatex = useRef("");
@@ -79,7 +105,7 @@ export function VisualEditor({
       input.smartMode = false;
       input.onExport = (_, latex) => {
         try {
-          return fromLatex(latex);
+          return fromLatex(latex, true);
         } catch {
           return latex;
         }
@@ -88,7 +114,10 @@ export function VisualEditor({
         input.value =
           rawLatex.current || !draft.current
             ? draft.current
-            : expressionLatex(draft.current);
+            : styledMath(
+                expressionLatex(draft.current, undefined, true),
+                appearance,
+              );
       } catch (e) {
         setError((e as Error).message);
         setMode("linear");
@@ -111,7 +140,7 @@ export function VisualEditor({
     const latex = field.current?.getValue() ?? "";
     return !rawLatex.current && latex === initialLatex.current
       ? draft.current
-      : fromLatex(latex);
+      : fromLatex(latex, true);
   }
   function read() {
     const s = value();
@@ -142,16 +171,39 @@ export function VisualEditor({
     if (mode === next) return;
     try {
       const nextSource = value();
-      if (next === "visual" && nextSource.trim()) expressionLatex(nextSource);
+      if (next === "visual" && nextSource.trim())
+        expressionLatex(nextSource, undefined, true);
       rawLatex.current = false;
       draft.current = nextSource;
       setLinear(nextSource);
+      setLiveSource(nextSource);
       setReady(false);
       setMode(next);
       setError("");
     } catch (e) {
       setError((e as Error).message);
     }
+  }
+  function changeRole(next: string) {
+    // Prepare before touching editor state: an incomplete visual formula must
+    // remain intact when it cannot yet be reconstructed with a new role.
+    const latex =
+      mode === "visual"
+        ? styledMath(expressionLatex(next, undefined, true), appearance)
+        : undefined;
+    setLinear(next);
+    setLiveSource(next);
+    if (mode === "visual" && field.current) {
+      field.current.insert(latex!, {
+        insertionMode: "replaceAll",
+        selectionMode: "after",
+      });
+      field.current.focus();
+    } else {
+      rawLatex.current = false;
+      draft.current = next;
+    }
+    onDraft({ source: next, sourceFormat: undefined });
   }
   return (
     <EditorFrame
@@ -193,8 +245,11 @@ export function VisualEditor({
               setError("");
               const latex = field.current?.getValue() ?? "";
               try {
-                onDraft({ source: value(), sourceFormat: undefined });
+                const source = value();
+                setLiveSource(source);
+                onDraft({ source, sourceFormat: undefined });
               } catch {
+                setLiveSource("");
                 onDraft({ source: latex, sourceFormat: "latex" });
               }
             }}
@@ -238,10 +293,17 @@ export function VisualEditor({
           onChange={(e) => {
             setError("");
             setLinear(e.target.value);
+            setLiveSource(e.target.value);
             onDraft({ source: e.target.value, sourceFormat: undefined });
           }}
         />
       )}
+      <SymbolTools
+        source={liveSource}
+        doc={symbolDocument}
+        regionId={target.id}
+        onChange={changeRole}
+      />
     </EditorFrame>
   );
 }

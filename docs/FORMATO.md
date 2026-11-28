@@ -40,7 +40,7 @@ Abrir o arquivo faz apenas a leitura. **Salvar** grava o formato 2 e **Salvar co
 
 | Tipo | Campos próprios |
 |---|---|
-| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product` e `sourceFormat` descrevem a apresentação do produto e o formato de um rascunho visual |
+| `equation` | `source`, `unit`, `precision` e `substitution`. Os campos opcionais `product`, `sourceFormat` e `appearance` descrevem o produto, o formato de rascunho visual e a apresentação da fórmula |
 | `text` | `text` e `style`, com `body` ou `heading`. Em `text`, LF (U+000A) inicia um parágrafo e U+2028 insere uma quebra manual dentro dele. A quebra visual depende da largura |
 | `plot` | `expression`, `variable`, `start`, `end`, `xUnit` e `yUnit` |
 | `image` | `height` e `src`. Aceita PNG, JPEG e WebP incorporados e os croquis internos `sketch:beam` e `sketch:oscillator` |
@@ -51,6 +51,14 @@ A expressão `source` é a origem editável. Ao salvar uma equação reconhecida
 Um `=` final acrescenta `evaluate: true` em `syntax`. Uma comparação usa o nó de operação `==`. A atribuição continua identificada por `name` e `parameters`. A apresentação do produto é `dot` por padrão ou `juxtaposed` para omitir o ponto.
 
 Um rascunho linear incompleto guarda a fonte original. Um rascunho visual guarda o LaTeX do MathLive em `source` e traz `sourceFormat: "latex"`. Ambos podem ser reabertos no editor. A árvore é publicada quando a fórmula tem representação. [Gramática da folha](GRAMATICA.md)
+
+## Papéis dos símbolos e apresentação
+
+A fonte preserva as escolhas explícitas `@nome` (unidade) e `$nome` (variável/parâmetro). Uma grandeza literal como `6 m` também fixa a unidade. Na árvore `syntax.expression`, os nós são `{ "unit": "m" }`, `{ "variable": "m" }`, `{ "constant": "pi" }` e `{ "symbol": "m" }` para uma referência automática. A função de um nome automático depende do escopo espacial; os resultados de execução e os IDs consultados são reconstruídos ao abrir. A árvore gravada continua sendo informativa: o leitor a reconstrói de `source`.
+
+Os metadados `\htmlData{ms-role=unit}{...}` e `\htmlData{ms-role=variable}{...}` preservam a escolha na notação visual e em rascunhos LaTeX. Na volta à fonte linear, restituem `@` e `$`. Fonte, peso, cor e tamanho não decidem esses papéis no editor atual. Os nomes usam NFC e as equivalências gregas da [gramática](GRAMATICA.md); IDs de regiões continuam opacos e inalterados.
+
+A propriedade opcional `appearance` de uma equação aceita `font` (`serif` ou `sans-serif`), `size` (10–48 px), `color` (hexadecimal `#RRGGBB`) e `bold` (booleano). Nenhum desses campos renomeia o símbolo ou muda o cálculo. O leitor valida os valores e preserva a ausência dos campos em arquivos anteriores.
 
 ## Exemplo mínimo
 

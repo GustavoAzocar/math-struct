@@ -61,6 +61,8 @@ O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra 
 
 ## Cálculo e revisão
 
+O inspetor mostra **Símbolos da expressão** e a origem de cada variável. No editor, **Papéis dos símbolos** permite escolher uma ocorrência: `@m` fixa a unidade metro e `$m` exige uma variável, enquanto `m` usa o escopo. **Apresentação matemática** configura fonte, tamanho, cor e negrito sem alterar nomes ou valores. [Política de nomes, constantes e unidades](docs/GRAMATICA.md#consultar-e-escolher-o-papel-de-um-símbolo)
+
 Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, use **Multiplicação na folha** no inspetor. Uma expressão incompleta pode ser guardada como rascunho e retomada após reabrir o arquivo. [Gramática e exemplos de referência](docs/GRAMATICA.md)
 
 - Defina variáveis e funções com `:=`. Uma expressão isolada ou terminada em `=` exibe seu resultado. `M_max` possui subscrito literal. Use `;` entre argumentos e vírgula ou ponto para decimais.
