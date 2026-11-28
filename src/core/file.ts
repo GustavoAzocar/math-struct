@@ -61,7 +61,10 @@ function readBlock(
   const b = obj(raw);
   const legacy = legacyStartY !== undefined;
   const w = num(b.w, 90, legacy ? BODY_WIDTH : undefined);
+  if (b.scratch !== undefined && typeof b.scratch !== "boolean")
+    throw new Error("A marca de rascunho deve ser booleana.");
   const base = {
+    ...(b.scratch === undefined ? {} : { scratch: b.scratch }),
     id: uniqueId(b.id, ids),
     x: num(b.x, 0, legacy ? BODY_WIDTH - w + 0.01 : undefined),
     y: num(b.y, 0, legacy ? BODY_HEIGHT : undefined) + (legacyStartY ?? 0),

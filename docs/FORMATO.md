@@ -90,3 +90,5 @@ A propriedade opcional `appearance` de uma equação aceita `font` (`serif` ou `
 ```
 
 O leitor valida os IDs de páginas e regiões no mesmo documento, coordenadas, imagens e quebras de impressão. O limite é 16 MiB, 60 quebras e 650 regiões. Encontrar uma versão futura exibe a versão recebida e orienta a atualizar o MathStruct. A memória aberta continua disponível.
+
+O campo booleano opcional `scratch` pertence a cada região. Quando verdadeiro, o editor a identifica como rascunho e a omite da paginação do relatório. A ausência do campo inclui a região no relatório. O cálculo e a resolução de dependências percorrem todas as regiões.

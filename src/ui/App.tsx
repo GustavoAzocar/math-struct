@@ -414,7 +414,8 @@ export function App() {
     if (!b) return;
     setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
     choose(id);
-    if (free) {
+    if (free || b.scratch) {
+      if (!free) setViewMode("free");
       revealRegion(b);
       return;
     }
@@ -1337,7 +1338,9 @@ export function App() {
                       className={selection === b.id ? "current" : ""}
                     >
                       <Icon size={14} aria-hidden="true" />
-                      <span>{name}</span>
+                      <span>
+                        {name}{b.scratch && " · Rascunho"}
+                      </span>
                     </button>
                   );
                 })}
@@ -1934,6 +1937,10 @@ export function App() {
         results={results}
         printing={printing}
         open={outputOpen}
+        onInspect={(id) => {
+          setOutputOpen(false);
+          jump(id);
+        }}
         onClose={() => setOutputOpen(false)}
       />
     </div>
