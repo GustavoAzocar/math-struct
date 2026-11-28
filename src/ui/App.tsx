@@ -87,7 +87,8 @@ export function App() {
   const page = pages.find((p) => p.id === pageId) ?? pages[0],
     pageIndex = pages.indexOf(page);
   const selected = page.blocks.find((b) => b.id === selection);
-  const results = useMemo(() => calculate(doc), [doc]);
+  const blocks = doc.blocks;
+  const results = useMemo(() => calculate({ blocks }), [blocks]);
   const errors = [...results.values()].filter((r) => r.error).length;
   const stage = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null),

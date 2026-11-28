@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   BODY_WIDTH,
+  ordered,
   type Block,
   type Sheet,
   type Worksheet,
@@ -87,7 +88,8 @@ export function Inspector({
   const r = b ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
-  const allEquations = doc.blocks.filter((x) => x.kind === "equation");
+  const allEquations = ordered(doc.blocks.filter((x) => x.kind === "equation"));
+  const nextDefinition = r?.unresolved?.definitionId;
   return (
     <aside className="inspector">
       <div className="panel-head">
@@ -324,15 +326,32 @@ export function Inspector({
               </select>
             </label>
           )}
-          {r && r.dependencies.size > 0 && (
+          {nextDefinition && (
+            <button
+              className="outline wide"
+              onClick={() => onJump(nextDefinition)}
+            >
+              Ver definição posterior de {r.unresolved?.symbol}
+              <ArrowUpRight size={14} />
+            </button>
+          )}
+          {r && r.definitionIds.size > 0 && (
             <div className="refs">
               <h3>Definições usadas</h3>
-              {[...r.dependencies].map(([name, id]) => (
-                <button key={name} onClick={() => onJump(id)}>
-                  <span>{name}</span>
-                  <ArrowUpRight size={14} />
-                </button>
-              ))}
+              {allEquations
+                .filter((e) => r.definitionIds.has(e.id))
+                .map((e) => (
+                  <button
+                    key={e.id}
+                    onClick={() => onJump(e.id)}
+                    title={e.source}
+                  >
+                    <span>
+                      {results.get(e.id)?.name} · {e.label || e.source}
+                    </span>
+                    <ArrowUpRight size={14} />
+                  </button>
+                ))}
             </div>
           )}
           <details className="geometry">

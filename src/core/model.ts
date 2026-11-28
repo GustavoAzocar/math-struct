@@ -80,10 +80,13 @@ export function blank(): Worksheet {
     },
   };
 }
-export function ordered(blocks: Block[]) {
-  return [...blocks].sort(
-    (a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id, "en"),
-  );
+export function ordered<T extends Block>(blocks: readonly T[]): T[] {
+  return [...blocks].sort((a, b) => {
+    const position = a.y - b.y || a.x - b.x;
+    if (position || a.id === b.id) return position;
+    // IDs are opaque. Distinct Unicode spellings must also break an exact tie.
+    return a.id < b.id ? -1 : 1;
+  });
 }
 export function validPageStarts(breaks: PageBreak[]) {
   return (

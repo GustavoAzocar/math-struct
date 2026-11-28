@@ -109,6 +109,105 @@ describe("cálculo verificável", () => {
     patch(b, "span", { y: 820 });
     expect(calculate(b).get("moment")?.error).toContain("não foi definido");
   });
+  it("desempata posições idênticas pelo ID mesmo com grafias Unicode equivalentes", () => {
+    const doc = worksheet(["b := a + 1", "a := 2"]);
+    Object.assign(doc.blocks[0], { id: "é", x: 2400.5, y: 3000.25 });
+    Object.assign(doc.blocks[1], { id: "e\u0301", x: 2400.5, y: 3000.25 });
+    const expected = calculate(doc);
+    expect([...expected.keys()]).toEqual(["e\u0301", "é"]);
+    expect(expected.get("é")?.number).toBe(3);
+    const reopened = deserialize(
+      serialize({ ...doc, blocks: [...doc.blocks].reverse() }),
+    );
+    expect(calculate(reopened)).toEqual(expected);
+  });
+  it("identifica as duas origens quando um nome capturado também é usado na chamada", () => {
+    const doc = worksheet([
+      "a := 2",
+      "f(x) := a*x",
+      "a := 10",
+      "f(3)",
+      "a + f(3)",
+      "f(a) := a+1",
+      "f(8)",
+      "g(m) := m+1",
+      "g(8)",
+    ]);
+    const results = calculate(doc);
+    expect(results.get("3")?.number).toBe(6);
+    expect(results.get("4")?.number).toBe(16);
+    expect(results.get("4")?.definitionIds).toEqual(new Set(["2", "1", "0"]));
+    expect(results.get("5")?.dependencies.size).toBe(0);
+    expect(results.get("6")?.number).toBe(9);
+    expect([...results.get("6")!.dependencies]).toEqual([["f", "5"]]);
+    expect(results.get("7")?.latex).not.toContain("\\mathrm{m}");
+    expect(results.get("8")?.number).toBe(9);
+  });
+  it("localiza o uso antecipado e a primeira definição na ordem de leitura", () => {
+    const doc = worksheet([
+      "L + 1",
+      "f(3)",
+      "a := 4",
+      "L := 2",
+      "L := 10",
+      "f(x) := a*x",
+      "L+1",
+    ]);
+    doc.blocks.reverse();
+    const results = calculate(doc);
+    expect(results.get("0")?.unresolved).toEqual({
+      symbol: "L",
+      regionId: "0",
+      definitionId: "3",
+    });
+    expect(results.get("1")?.unresolved).toEqual({
+      symbol: "f",
+      regionId: "1",
+      definitionId: "5",
+    });
+    expect([...results.keys()].filter((id) => results.get(id)?.error)).toEqual([
+      "0",
+      "1",
+    ]);
+    expect(results.get("6")?.number).toBe(11);
+    patch(doc, "0", { x: 200 });
+    patch(doc, "3", { x: 0, y: 0 });
+    expect(calculate(doc).get("0")).toMatchObject({ number: 3 });
+    expect(calculate(doc).get("0")?.unresolved).toBeUndefined();
+  });
+  it("usa somente coordenadas do documento ao mudar a projeção de impressão", () => {
+    const doc = worksheet([
+      "v",
+      "a := 2",
+      "f(x) := a*x",
+      "a := 10",
+      "f(3)",
+      "v := 5",
+    ]);
+    const expected = calculate(doc);
+    const landscape = {
+      ...doc,
+      print: {
+        paper: "A3",
+        orientation: "landscape",
+        breaks: [
+          ...doc.print.breaks,
+          { id: "p2", name: "Resultados", startY: 210 },
+        ],
+        scale: 0.7,
+        area: { x: 0, y: 210, w: 500, h: 100 },
+      },
+    };
+    expect(expected.get("4")?.number).toBe(6);
+    expect(expected.get("0")?.error).toContain("v");
+    expect(calculate(landscape)).toEqual(expected);
+  });
+  it("mantém o nome no diagnóstico mesmo quando lembra uma mensagem de unidades", () => {
+    const r = result("unitRate + 1");
+    expect(r.error).toContain("unitRate ainda não foi definido");
+    expect(r.unresolved).toMatchObject({ symbol: "unitRate", regionId: "0" });
+    expect(r.unresolved?.definitionId).toBeUndefined();
+  });
   it("permite que um nome e uma unidade homônimos existam", () => {
     const d = worksheet(["m := 3 kg", "a := 2 m", "F := m*a"]);
     patch(d, "2", { unit: "kg*m" });

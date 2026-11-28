@@ -17,7 +17,11 @@ O MathStruct lê as versões 1 e 2 do arquivo JSON em UTF-8 e grava a versão 2.
 
 A primeira quebra começa em zero. Cada faixa inclui sua coordenada inicial e vai até a próxima quebra, que já pertence à faixa seguinte. A última acolhe também as regiões mais distantes no documento. As coordenadas aceitam números finitos a partir de zero, inclusive fracionários. A largura mínima é 90 px. Uma região em `(2450.25, 3270.75)` mantém essa posição ao salvar e reabrir.
 
-O cálculo percorre as regiões por `y`, depois por `x`, com o ID como desempate. O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
+O cálculo percorre as regiões por `y` crescente, depois por `x` crescente. Em coordenadas idênticas, compara o ID pelas unidades de código UTF-16, sem normalização. A posição na lista JSON, o zoom e as configurações de impressão são independentes dessa ordem.
+
+Os parâmetros de uma função recebem seus valores na chamada. Os demais nomes conservam a definição visível na posição da função. Por exemplo, com `a := 2`, `f(x) := a*x` e depois `a := 10`, a expressão `a + f(3)` vale 16. O inspetor permite visitar as duas definições de `a`. Quando uma expressão usa um nome antes da primeira definição, o diagnóstico identifica o símbolo na região do uso e o inspetor permite saltar para a definição posterior.
+
+O vínculo guarda o ID da equação de origem. Se a origem for removida, o vínculo indica a ausência. A precisão exibida é expressa em algarismos significativos.
 
 Nesta etapa, o editor exibe uma página de cada vez e a saída A4 mostra a área de papel de cada faixa. As regiões fora dessa área continuam disponíveis no arquivo e no cálculo. [Desenvolvimento da área livre](MVP.md#ms-32)
 

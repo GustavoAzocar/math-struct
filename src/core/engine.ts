@@ -165,7 +165,12 @@ export interface Binding {
   error?: string;
 }
 export type Scope = Map<string, Binding>;
-export interface Result {
+interface DefinitionReferences {
+  dependencies: Map<string, string>;
+  // Includes all origins when a call reads two definitions of the same symbol.
+  definitionIds: Set<string>;
+}
+export interface Result extends DefinitionReferences {
   name?: string;
   latex: string;
   value?: Scalar;
@@ -173,8 +178,8 @@ export interface Result {
   unit?: string;
   display?: string;
   substitution?: string;
-  dependencies: Map<string, string>;
   error?: string;
+  unresolved?: { symbol: string; regionId: string; definitionId?: string };
   plot?: Curve;
 }
 export interface Curve {
@@ -301,13 +306,33 @@ function builtin(name: string, args: Scalar[]): Scalar {
       ? Math.log10(numeric(a))
       : Math.log(numeric(a));
 }
-function symbol(name: string, scope: Scope, deps: Map<string, string>): Scalar {
+class UnresolvedName extends Error {
+  constructor(
+    readonly symbol: string,
+    readonly definitionId?: string,
+  ) {
+    super(`${symbol} ainda não foi definido nesta posição da folha.`);
+  }
+}
+function recordDefinition(
+  refs: DefinitionReferences,
+  name: string,
+  id: string,
+) {
+  if (!id) return;
+  refs.dependencies.set(name, id);
+  refs.definitionIds.add(id);
+}
+function symbol(
+  name: string,
+  scope: Scope,
+  refs: DefinitionReferences,
+): Scalar {
   if (name.startsWith("u__")) return unitQuantity(name.slice(3));
   const binding = scope.get(name);
   if (binding) {
-    if (binding.pending)
-      throw new Error(name + " ainda não foi definido nesta posição da folha.");
-    if (binding.id) deps.set(name, binding.id);
+    if (binding.pending) throw new UnresolvedName(name, binding.id);
+    recordDefinition(refs, name, binding.id);
     if (binding.error) throw new Error(`A definição de ${name} contém erro.`);
     if (binding.value === undefined)
       throw new Error(`Informe os argumentos de ${name}.`);
@@ -315,40 +340,49 @@ function symbol(name: string, scope: Scope, deps: Map<string, string>): Scalar {
   }
   if (constants.has(name)) return constants.get(name)!;
   if (units.has(name)) return unitQuantity(name);
-  throw new Error(`${name} ainda não foi definido nesta posição da folha.`);
+  throw new UnresolvedName(name);
+}
+function resolveFunction(
+  name: string,
+  scope: Scope,
+  refs: DefinitionReferences,
+) {
+  const binding = scope.get(name);
+  if (!binding || binding.pending) throw new UnresolvedName(name, binding?.id);
+  recordDefinition(refs, name, binding.id);
+  if (!binding.fn || binding.error)
+    throw new Error(`Função ${name} indisponível nesta posição.`);
+  return binding.fn;
 }
 function visit(
   node: MathNode,
   scope: Scope,
-  deps: Map<string, string>,
+  refs: DefinitionReferences,
   budget: { left: number },
   depth = 0,
 ): Scalar {
   if (--budget.left < 0 || depth > 64)
     throw new Error("Expressão excede o limite de complexidade.");
-  const next = (n: MathNode) => visit(n, scope, deps, budget, depth + 1);
+  const next = (n: MathNode) => visit(n, scope, refs, budget, depth + 1);
   if (node.type === "ParenthesisNode") return next(node.content!);
   if (node.type === "ConstantNode") {
     if (typeof node.value !== "number")
       throw new Error("Somente constantes numéricas são aceitas.");
     return finite(node.value);
   }
-  if (node.type === "SymbolNode") return symbol(node.name!, scope, deps);
+  if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
   if (node.type === "OperatorNode")
     return finite(operate(node.op!, node.args!.map(next)));
   if (node.type === "FunctionNode" && typeof node.fn === "object") {
     const name = node.fn.name,
       args = node.args!.map(next);
     if (builtins.has(name)) return finite(builtin(name, args));
-    const b = scope.get(name);
-    if (!b?.fn || b.error)
-      throw new Error(`Função ${name} indisponível nesta posição.`);
-    deps.set(name, b.id);
-    if (args.length !== b.fn.params.length)
-      throw new Error(`${name} requer ${b.fn.params.length} argumento(s).`);
-    const local = new Map(b.fn.scope);
-    b.fn.params.forEach((p, i) => local.set(p, { id: "", value: args[i] }));
-    return visit(b.fn.node, local, deps, budget, depth + 1);
+    const fn = resolveFunction(name, scope, refs);
+    if (args.length !== fn.params.length)
+      throw new Error(`${name} requer ${fn.params.length} argumento(s).`);
+    const local = new Map(fn.scope);
+    fn.params.forEach((p, i) => local.set(p, { id: "", value: args[i] }));
+    return visit(fn.node, local, refs, budget, depth + 1);
   }
   throw new Error(
     "Use números, grandezas, operações aritméticas e funções escalares.",
@@ -358,20 +392,15 @@ function references(
   n: MathNode,
   scope: Scope,
   params: string[],
-  deps: Map<string, string>,
+  refs: DefinitionReferences,
   depth = 0,
 ) {
   if (depth > 64) throw new Error("Expressão muito profunda.");
   if (n.type === "SymbolNode" && !params.includes(n.name!))
-    symbol(n.name!, scope, deps);
-  else if (n.type === "FunctionNode") {
-    const name = typeof n.fn === "object" ? n.fn.name : "";
-    if (!builtins.has(name)) {
-      const f = scope.get(name);
-      if (!f?.fn || f.error)
-        throw new Error(`Função ${name} indisponível nesta posição.`);
-      deps.set(name, f.id);
-    }
+    symbol(n.name!, scope, refs);
+  else if (n.type === "FunctionNode" && typeof n.fn === "object") {
+    const name = n.fn.name;
+    if (!builtins.has(name)) resolveFunction(name, scope, refs);
   } else if (
     !["SymbolNode", "ConstantNode", "OperatorNode", "ParenthesisNode"].includes(
       n.type,
@@ -380,8 +409,8 @@ function references(
     throw new Error("Tipo de expressão não suportado.");
   if (n.type === "OperatorNode" && !["+", "-", "*", "/", "^"].includes(n.op!))
     throw new Error("Operador não suportado.");
-  for (const c of n.args ?? []) references(c, scope, params, deps, depth + 1);
-  if (n.content) references(n.content, scope, params, deps, depth + 1);
+  for (const c of n.args ?? []) references(c, scope, params, refs, depth + 1);
+  if (n.content) references(n.content, scope, params, refs, depth + 1);
 }
 export function texUnit(u: string) {
   return `\\mathrm{${unitText(u)
@@ -463,6 +492,7 @@ export function expressionLatex(source: string, scope?: Scope) {
   return left + tex(tree(s.body), scope);
 }
 function message(e: unknown) {
+  if (e instanceof UnresolvedName) return e.message;
   const m = e instanceof Error ? e.message : String(e);
   if (
     /units?|dimension|matching|type of argument|base equal|multiplyUnit/i.test(
@@ -473,23 +503,40 @@ function message(e: unknown) {
     return "Grandezas incompatíveis nesta operação. Confira as unidades.";
   return m;
 }
+function recordError(result: Result, error: unknown, regionId: string) {
+  result.error = message(error);
+  if (error instanceof UnresolvedName) {
+    result.unresolved = {
+      symbol: error.symbol,
+      regionId,
+      definitionId:
+        error.definitionId === regionId ? undefined : error.definitionId,
+    };
+  }
+}
 function equation(b: Equation, scope: Scope): Result {
-  const result: Result = { latex: "", dependencies: new Map() };
+  const result: Result = {
+    latex: "",
+    dependencies: new Map(),
+    definitionIds: new Set(),
+  };
   let name = "";
   try {
     const s = statement(b.source);
     name = s.name;
     result.name = name;
     const n = tree(s.body);
-    result.latex = expressionLatex(b.source, scope);
+    const definitionScope = s.params ? new Map(scope) : scope;
+    for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
+    result.latex = expressionLatex(b.source, definitionScope);
     if (s.params) {
-      references(n, scope, s.params, result.dependencies);
+      references(n, definitionScope, s.params, result);
       scope.set(name, {
         id: b.id,
-        fn: { params: s.params, node: n, scope: new Map(scope) },
+        fn: { params: s.params, node: n, scope: definitionScope },
       });
     } else {
-      const value = visit(n, scope, result.dependencies, { left: 6000 });
+      const value = visit(n, scope, result, { left: 6000 });
       const v = measure(value, b.unit);
       Object.assign(result, {
         value,
@@ -503,20 +550,23 @@ function equation(b: Equation, scope: Scope): Result {
       if (name) scope.set(name, { id: b.id, value });
     }
   } catch (e) {
-    result.error = message(e);
+    recordError(result, e, b.id);
     if (name) scope.set(name, { id: b.id, error: result.error });
   }
   return result;
 }
 function graph(b: Plot, scope: Scope): Result {
-  const result: Result = { latex: "", dependencies: new Map() };
+  const result: Result = {
+    latex: "",
+    dependencies: new Map(),
+    definitionIds: new Set(),
+  };
   try {
     if (!identifier.test(b.variable))
       throw new Error("Informe a variável do eixo horizontal.");
-    const deps = result.dependencies,
-      budget = { left: 125000 };
-    const first = visit(tree(b.start), scope, deps, budget),
-      last = visit(tree(b.end), scope, deps, budget);
+    const budget = { left: 125000 };
+    const first = visit(tree(b.start), scope, result, budget),
+      last = visit(tree(b.end), scope, result, budget);
     const lo = measure(first, b.xUnit),
       hi = measure(last, b.xUnit || lo.u);
     if (hi.n <= lo.n || typeof first !== typeof last)
@@ -524,7 +574,7 @@ function graph(b: Plot, scope: Scope): Result {
         "O fim do domínio precisa ser maior que o início e usar uma unidade compatível.",
       );
     const n = tree(b.expression);
-    references(n, scope, [b.variable], deps);
+    references(n, scope, [b.variable], result);
     const points: Curve["points"] = [],
       local = new Map(scope);
     let yUnit: string | undefined = b.yUnit || undefined,
@@ -537,7 +587,7 @@ function graph(b: Plot, scope: Scope): Result {
       });
       let v: Scalar;
       try {
-        v = visit(n, local, deps, budget);
+        v = visit(n, local, result, budget);
       } catch (e) {
         cause = message(e);
         points.push(null);
@@ -555,24 +605,26 @@ function graph(b: Plot, scope: Scope): Result {
       yUnit: unitText(yUnit ?? ""),
     };
   } catch (e) {
-    result.error = message(e);
+    recordError(result, e, b.id);
   }
   return result;
 }
-export function calculate(doc: Worksheet) {
+export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
   const scope: Scope = new Map(),
     results = new Map<string, Result>();
+  const regions = ordered(blocks);
   // A future definition must never silently acquire the meaning of a unit (e.g. L).
-  for (const b of doc.blocks)
+  for (const b of regions)
     if (b.kind === "equation") {
       try {
         const name = statement(b.source).name;
-        if (name) scope.set(name, { id: "", pending: true });
+        if (name && !scope.has(name))
+          scope.set(name, { id: b.id, pending: true });
       } catch {
         /* Diagnosed when the region is evaluated. */
       }
     }
-  for (const b of ordered(doc.blocks)) {
+  for (const b of regions) {
     if (b.kind === "equation") results.set(b.id, equation(b, scope));
     if (b.kind === "plot") results.set(b.id, graph(b, scope));
   }
