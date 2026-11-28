@@ -1,0 +1,146 @@
+import {
+  deserializeRegions,
+  MAX_FILE_BYTES,
+  REGION_FORMAT,
+  serialize,
+  type RegionTransfer,
+} from "../core/file";
+import {
+  MAX_BLOCKS,
+  ordered,
+  uid,
+  type Block,
+  type Point,
+  type Worksheet,
+} from "../core/model";
+import { groupDelta } from "./selection";
+
+const mime = "application/x-mathstruct-regions+json";
+
+export function writeRegions(
+  data: DataTransfer,
+  doc: Worksheet,
+  blocks: Block[],
+) {
+  const structured = JSON.stringify({
+    format: REGION_FORMAT,
+    version: 1,
+    documentId: doc.documentId,
+    blocks,
+  });
+  if (new Blob([structured]).size > MAX_FILE_BYTES)
+    throw new Error("A seleção excede 16 MiB.");
+  const equations = new Map(
+    doc.blocks.filter((b) => b.kind === "equation").map((b) => [b.id, b]),
+  );
+  const plain = ordered(blocks)
+    .map((b) => {
+      switch (b.kind) {
+        case "equation":
+          return [b.label, b.source].filter(Boolean).join("\n");
+        case "text":
+          return [b.label, b.text].filter(Boolean).join("\n");
+        case "plot":
+          return [
+            b.label || "Gráfico XY",
+            `${b.variable} ∈ [${b.start}, ${b.end}] → ${b.expression}`,
+          ].join("\n");
+        case "image":
+          return b.label || "Imagem";
+        case "summary": {
+          const eq = equations.get(b.target);
+          return [
+            b.label || "Resultado vinculado",
+            eq?.label || eq?.source || b.missingTarget || b.target,
+          ]
+            .filter(Boolean)
+            .join(" → ");
+        }
+      }
+    })
+    .join("\n\n");
+  // Standard HTML also carries the regions through clipboards that drop custom MIME types.
+  const escaped = plain
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+  const encoded = encodeURIComponent(structured).replaceAll("'", "%27");
+  data.setData("text/plain", plain);
+  data.setData(
+    "text/html",
+    `<pre data-mathstruct-regions="${encoded}">${escaped}</pre>`,
+  );
+  data.setData(mime, structured);
+}
+
+export function readRegions(data: DataTransfer): RegionTransfer | null {
+  const structured = data.getData(mime);
+  if (structured) return deserializeRegions(structured);
+  const html = data.getData("text/html");
+  if (html.length <= 4 * MAX_FILE_BYTES) {
+    const encoded = /\sdata-mathstruct-regions=(["'])([^"']+)\1/i.exec(
+      html,
+    )?.[2];
+    if (encoded) return deserializeRegions(decodeURIComponent(encoded));
+  }
+  const plain = data.getData("text/plain");
+  return plain.trimStart().startsWith("{") &&
+    plain.includes('"openstruct.mathstruct"')
+    ? deserializeRegions(plain)
+    : null;
+}
+
+export function topLeft(blocks: readonly Block[]): Point {
+  return {
+    x: Math.min(...blocks.map((b) => b.x)),
+    y: Math.min(...blocks.map((b) => b.y)),
+  };
+}
+
+export function copyRegions(
+  doc: Worksheet,
+  source: RegionTransfer,
+  at?: Point,
+): Block[] {
+  const blocks = source.blocks;
+  if (!blocks.length) return [];
+  if (doc.blocks.length + blocks.length > MAX_BLOCKS)
+    throw new Error(`A colagem excede o limite de ${MAX_BLOCKS} regiões.`);
+  const origin = topLeft(blocks);
+  const delta = groupDelta(
+    blocks,
+    at ? { x: at.x - origin.x, y: at.y - origin.y } : { x: 16, y: 16 },
+  );
+  // Coincident definitions are evaluated by ID. Preserve their relative order in the copy.
+  const sourceIds = blocks.map((b) => b.id).sort();
+  const reserved = new Set([
+    ...sourceIds,
+    ...doc.blocks.map((b) => b.id),
+    ...doc.print.breaks.map((p) => p.id),
+  ]);
+  const freshIds = sourceIds
+    .map(() => {
+      let id = uid();
+      while (reserved.has(id)) id = uid();
+      reserved.add(id);
+      return id;
+    })
+    .sort();
+  const ids = new Map(sourceIds.map((id, i) => [id, freshIds[i]]));
+  const copies = blocks.map((b): Block => {
+    const base = { id: ids.get(b.id)!, x: b.x + delta.x, y: b.y + delta.y };
+    if (b.kind === "summary" && b.target) {
+      const internal = ids.get(b.target);
+      if (internal) return { ...b, ...base, target: internal };
+      if (source.documentId !== doc.documentId)
+        return { ...b, ...base, target: "", missingTarget: b.target };
+    }
+    return { ...b, ...base };
+  });
+  if (
+    new Blob([serialize({ ...doc, blocks: [...doc.blocks, ...copies] })]).size >
+    MAX_FILE_BYTES
+  )
+    throw new Error("A colagem excede o limite de 16 MiB da memória.");
+  return copies;
+}

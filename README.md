@@ -31,7 +31,11 @@ Arraste no espaço vazio para desenhar um retângulo: todas as regiões que ele 
 
 Arraste a alça esquerda de qualquer região selecionada para mover o grupo. As **setas** movem em 1 px lógico; **Shift + setas**, em 8 px. O grupo mantém o espaçamento, inclusive com grade, zoom, rolagem e no limite da origem. Um arraste ou uma sequência de repetições de uma seta mantida pressionada é uma única edição para **desfazer/refazer**. A posição resultante determina a ordem espacial de cálculo.
 
-**Ctrl/⌘ + A** seleciona todas as regiões do documento, inclusive fora da tela ou de outra página. **Delete** ou **Backspace** excluem o grupo. **Ctrl/⌘ + X**, **C** e **V** recortam, copiam e colam o mesmo conjunto. A colagem cria novos IDs, preserva vínculos internos e usa o ponto de inserção ou um deslocamento comum de 16 px. Os atalhos e a área de transferência do editor de texto ou matemática têm prioridade enquanto ele está em edição. Selecionar texto diretamente na folha também continua possível.
+**Ctrl/⌘ + A** seleciona todas as regiões, inclusive em outras páginas. **Delete** ou **Backspace** excluem o grupo. Para duplicar a seleção, use o botão **Duplicar seleção** ou **Ctrl/⌘ + D**. Uma única ação de desfazer remove a cópia inteira.
+
+**Ctrl/⌘ + C**, **X** e **V** copiam, recortam e colam regiões. Clique em um espaço vazio para marcar o canto superior esquerdo da colagem. Colagens sucessivas deslocam o grupo em 16 px. Ao copiar uma equação junto com seu vínculo, o novo vínculo acompanha a cópia. Um vínculo copiado sozinho mantém sua origem na mesma memória. Em outra memória, aparece **Origem ausente** até você escolher a **Equação de origem** no inspetor.
+
+Em um editor de texto, a seleção de regiões é colada como texto legível. Dentro da fórmula, selecione o trecho desejado para copiar, por exemplo, só o numerador de uma fração. Os editores de texto e matemática usam seus próprios atalhos de seleção e área de transferência.
 
 Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibração livre **Oscilador amortecido**. As duas [folhas de exemplo](examples) também podem ser abertas como arquivos.
 

@@ -6,6 +6,7 @@ import {
   MAX_BLOCKS,
   MAX_PAGES,
   PAGE_HEIGHT,
+  uid,
   validPageStarts,
   type Block,
   type PageBreak,
@@ -13,6 +14,8 @@ import {
 } from "./model";
 
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
+export const REGION_FORMAT = "openstruct.mathstruct.regions";
+export type RegionTransfer = Pick<Worksheet, "documentId" | "blocks">;
 export const validImage = (s: string) =>
   /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z\d+/]+={0,2}$/.test(s);
 function obj(v: unknown): Record<string, unknown> {
@@ -34,6 +37,12 @@ function uniqueId(v: unknown, ids: Set<string>) {
   const id = str(v, 100);
   if (!id || ids.has(id)) throw new Error("Identificador ausente ou repetido.");
   ids.add(id);
+  return id;
+}
+
+function documentId(value: unknown) {
+  const id = str(value, 100);
+  if (!id) throw new Error("Identificador da memória vazio.");
   return id;
 }
 
@@ -96,8 +105,17 @@ function readBlock(
         throw new Error("Imagem incorporada inválida.");
       return { ...base, kind: b.kind, src, height: num(b.height, 35, 500) };
     }
-    case "summary":
-      return { ...base, kind: b.kind, target: str(b.target, 100) };
+    case "summary": {
+      const target = str(b.target, 100);
+      return {
+        ...base,
+        kind: b.kind,
+        target,
+        ...(!target && b.missingTarget !== undefined
+          ? { missingTarget: str(b.missingTarget, 100) }
+          : {}),
+      };
+    }
     default:
       throw new Error("Tipo de região desconhecido.");
   }
@@ -148,7 +166,7 @@ function readV2(d: Record<string, unknown>, ids: Set<string>) {
   return { blocks, breaks };
 }
 
-export function deserialize(input: string): Worksheet {
+function readJson(input: string) {
   if (
     input.length > MAX_FILE_BYTES ||
     new TextEncoder().encode(input).length > MAX_FILE_BYTES
@@ -160,7 +178,10 @@ export function deserialize(input: string): Worksheet {
   } catch {
     throw new Error("O arquivo não contém JSON válido.");
   }
-  const d = obj(data);
+  return obj(data);
+}
+
+function readWorksheet(d: Record<string, unknown>): Worksheet {
   if (d.format !== "openstruct.mathstruct")
     throw new Error("Formato de arquivo incompatível com o MathStruct.");
   if (d.version !== 1 && d.version !== FORMAT_VERSION) {
@@ -177,9 +198,27 @@ export function deserialize(input: string): Worksheet {
   return {
     format: "openstruct.mathstruct",
     version: FORMAT_VERSION,
+    documentId: d.documentId === undefined ? uid() : documentId(d.documentId),
     title,
     blocks,
     print: { paper: "A4", orientation: "portrait", breaks },
+  };
+}
+
+export function deserialize(input: string): Worksheet {
+  return readWorksheet(readJson(input));
+}
+
+export function deserializeRegions(input: string): RegionTransfer {
+  const d = readJson(input);
+  // Earlier clipboards carried a v1 or v2 worksheet with just the selected regions.
+  if (d.format === "openstruct.mathstruct") return readWorksheet(d);
+  if (d.format !== REGION_FORMAT || d.version !== 1)
+    throw new Error("Formato de seleção incompatível.");
+  const ids = new Set<string>();
+  return {
+    documentId: documentId(d.documentId),
+    blocks: readBlocks(d.blocks).map((b) => readBlock(b, ids)),
   };
 }
 

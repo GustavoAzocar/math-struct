@@ -13,9 +13,21 @@ type History = {
 type Action =
   | { type: "edit"; change: (d: Worksheet) => Worksheet; group?: string }
   | { type: "reset"; doc: Worksheet }
+  | { type: "saveAs"; source: Worksheet; copy: Worksheet }
   | { type: "undo" | "redo" | "end" };
 function reduce(s: History, a: Action): History {
   if (a.type === "reset") return { doc: a.doc, past: [], future: [] };
+  if (a.type === "saveAs") {
+    // Earlier edits and edits made while the save dialog was open belong to the new file.
+    const reidentify = (d: Worksheet) =>
+      d === a.source ? a.copy : { ...d, documentId: a.copy.documentId };
+    return {
+      ...s,
+      doc: reidentify(s.doc),
+      past: s.past.map(reidentify),
+      future: s.future.map(reidentify),
+    };
+  }
   if (a.type === "end") return s.group ? { ...s, group: undefined } : s;
   if (a.type === "undo")
     return s.past.length
