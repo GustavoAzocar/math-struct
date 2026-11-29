@@ -64,7 +64,9 @@ export function fromLatex(latex: string, semantic = false): string {
   const s = latex
     .replace(/\^\s*\{?\\circ\s*\}?|\\degree\b\s*/g, "°")
     .replace(/\\(?:left|right|mleft|mright)\b/g, "")
-    .replace(/\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, " ")
+    .replace(/\\\\|\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, (token) =>
+      token === "\\\\" ? token : " ",
+    )
     .replaceAll("{,}", ",");
   let i = 0;
   let role: string | undefined;
@@ -81,9 +83,9 @@ export function fromLatex(latex: string, semantic = false): string {
         i += casesEnd.length;
         return "casos{" + [...parts, value].join("; ") + "}";
       }
-      const condition = /^se\s*(.+)$/.exec(test)?.[1];
+      const condition = test.replace(/^se\s+/, "");
       if (!condition || test === "senão" || !s.startsWith(rowEnd, i))
-        throw new Error("Use se nas condições e senão no último trecho.");
+        throw new Error("Informe a condição de cada trecho e use senão na última linha.");
       parts.push(condition, value);
       i += rowEnd.length;
     }

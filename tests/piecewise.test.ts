@@ -83,5 +83,7 @@ describe("condições e funções por trechos", () => {
     expect(calculate(deserialize(encoded)).get("2")?.number).toBe(3);
     expect(calculate(deserialize(encoded)).get("3")?.number).toBe(3);
     expect(() => expressionLatex("casos{x > 0; 1}")).toThrow(/alternativa/);
+    expect(fromLatex("\\begin{cases}2 & 1\\le1\\\\ 5 & \\text{senão}\\end{cases}", true))
+      .toBe("casos{1 <= 1; 2; 5}");
   });
 });

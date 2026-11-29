@@ -27,6 +27,16 @@ Na área livre ou na vista em páginas, **Alt+Enter** insere uma equação. Digi
 
 Use `:=` para atribuir e `==` ou um `=` entre operandos para comparar. A notação visual apresenta a comparação com `=`. A igualdade usa a comparação numérica de math.js e requer dimensões compatíveis. [Operadores booleanos no Mathcad](https://support.ptc.com/help/mathcad/r12.0/en/PTC_Mathcad_Help/about_boolean_operators.html)
 
+## Condições e funções por trechos
+
+Escreva `f(x) := casos{x <= 3; 2*x; 6}` para obter `2*x` até 3, inclusive, e 6 acima do limite. Cada par contém uma condição seguida do valor de seu trecho. O último valor é a alternativa obrigatória. O motor testa as condições em ordem e avalia apenas o valor selecionado. Para acrescentar outra condição, insira outro par antes do último valor.
+
+As comparações `==`, `!=`, `<`, `<=`, `>` e `>=` devolvem 1 ou 0. As duas grandezas comparadas devem ter a mesma dimensão. Em um limite, `<=` e `>=` incluem a igualdade. Use `&&` para E, `||` para OU e `not` para negar. A ordem de precedência passa por potências, operadores prefixos, produtos, somas, comparações, E e OU. Para negar a comparação inteira, escreva `not (x > 0)`. Zero é falso e valores adimensionais diferentes de zero são verdadeiros.
+
+O lado direito de E só é avaliado quando o esquerdo é verdadeiro. O lado direito de OU só é avaliado quando o esquerdo é falso. Assim, `casos{x != 0 && 1/x > 0; 7; 9}` vale 9 em zero.
+
+No editor visual, abra **Condições e trechos** e insira um modelo com chave. Preencha o valor à esquerda e a condição à direita. A linha final tem o valor de **senão**. Ao avaliar uma função, a folha mostra o trecho usado. No gráfico XY, passe o ponteiro sobre a curva ou focalize o gráfico e use as setas para consultar o ramo da amostra.
+
 ## Agrupamento, nomes e unidades
 
 | Escrita | Interpretação |

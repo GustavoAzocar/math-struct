@@ -111,6 +111,8 @@ export interface BranchChoice {
   regionId: string;
   branch: number | null;
 }
+export const branchLabel = ({ branch }: BranchChoice) =>
+  branch === null ? "Senão" : "Trecho " + branch;
 class TracedError extends Error {
   constructor(
     readonly step: DiagnosticStep,
@@ -310,7 +312,15 @@ function scalarOperation(op: string, args: Scalar[]): Scalar {
       throw new Error("Operador fora do conjunto numérico desta versão.");
   }
 }
-function compare(op: string, a: Value, b: Value) {
+const compareScalars = {
+  "==": math.equal,
+  "!=": (left: Scalar, right: Scalar) => !math.equal(left, right),
+  "<": math.smaller,
+  "<=": math.smallerEq,
+  ">": math.larger,
+  ">=": math.largerEq,
+};
+function compare(op: string, a: Value, b: Value): number {
   if (isTemperature(a) || isTemperature(b)) {
     if (!isTemperature(a) || !isTemperature(b))
       throw new Error("Grandezas incompatíveis na comparação. Confira as dimensões.");
@@ -318,14 +328,6 @@ function compare(op: string, a: Value, b: Value) {
       throw new Error("Compare duas temperaturas absolutas ou duas variações.");
     return compare(op, a.kelvin, b.kelvin);
   }
-  const compareScalars = {
-    "==": math.equal,
-    "!=": (left: Scalar, right: Scalar) => !math.equal(left, right),
-    "<": math.smaller,
-    "<=": math.smallerEq,
-    ">": math.larger,
-    ">=": math.largerEq,
-  };
   return compareScalars[op as keyof typeof compareScalars](a, b) ? 1 : 0;
 }
 function asScalar(value: Value): Scalar {
@@ -525,7 +527,10 @@ function visit(
         if (atNode(site, args[index], () => predicate(next(args[index])))) break;
       }
       const fallback = index === args.length - 1;
-      site.branches?.push({ regionId: site.regionId, branch: fallback ? null : index / 2 + 1 });
+      site.branches?.push({
+        regionId: site.regionId,
+        branch: fallback ? null : index / 2 + 1,
+      });
       return next(args[fallback ? index : index + 1]);
     }
     if (node.type === "OperatorNode") {
@@ -593,7 +598,8 @@ function references(
       try {
         read();
       } catch (error) {
-        if (!deferred || !(error instanceof UnresolvedName || error instanceof InvalidBinding)) throw error;
+        if (!deferred || !(error instanceof UnresolvedName || error instanceof InvalidBinding))
+          throw error;
       }
     }
     if (
@@ -634,9 +640,11 @@ function references(
       !["+", "-", "*", "/", "^", "and", "or", "not"].includes(n.op!)
     )
       throw new Error("Operador não suportado.");
-    n.args?.forEach((c, i) => references(c, scope, params, refs, site, depth + 1,
-      deferred || (i === 1 && (n.op === "and" || n.op === "or")),
-    ));
+    n.args?.forEach((c, i) =>
+      references(c, scope, params, refs, site, depth + 1,
+        deferred || (i === 1 && (n.op === "and" || n.op === "or")),
+      ),
+    );
     if (n.content) references(n.content, scope, params, refs, site, depth + 1, deferred);
   });
 }
@@ -705,7 +713,7 @@ export function tex(
     if (n.piecewise) {
       const rows = [];
       for (let i = 0; i < args.length - 1; i += 2)
-        rows.push(write(args[i + 1]) + "&\\text{se }" + write(args[i]));
+        rows.push(write(args[i + 1]) + "&" + (semantic ? "" : "\\text{se }") + write(args[i]));
       rows.push(write(args.at(-1)!) + "&\\text{senão}");
       return "\\begin{cases}" + rows.join("\\\\") + "\\end{cases}";
     }
