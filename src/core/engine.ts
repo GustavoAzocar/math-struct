@@ -76,6 +76,8 @@ export interface Result extends DefinitionReferences {
   name?: string;
   evaluate?: boolean;
   latex: string;
+  printTerms?: string[];
+  printSubstitution?: string[];
   value?: Scalar;
   number?: number;
   unit?: string;
@@ -403,8 +405,9 @@ export function tex(
   parent = 0,
   product: Equation["product"] = "dot",
   semantic = false,
+  printBreaks = false,
 ): string {
-  function write(n: MathNode, parent = 0): string {
+  function write(n: MathNode, parent = 0, atLine = false): string {
     if (n.type === "ParenthesisNode") return write(n.content!, parent);
     if (n.type === "ConstantNode") return inputNumber(n.value!);
     if (n.type === "SymbolNode") {
@@ -449,7 +452,11 @@ export function tex(
       out = "{" + write(args[0], rank + 1) + "}^{" + write(args[1]) + "}";
     else {
       let sign = op === "==" ? "=" : op;
-      let right = write(args[1], rank + 1);
+      // Offer breaks only between outer additive or comparison operands. Fractions,
+      // products with units, powers, function arguments and unary signs stay intact.
+      const breakable =
+        atLine && rank >= parent && ["+", "-", "=="].includes(op);
+      let right = write(args[1], rank + 1, breakable);
       if (op === "*") {
         const quantity =
           args[1].type === "SymbolNode" && args[1].name?.startsWith("u__");
@@ -457,11 +464,15 @@ export function tex(
         if (product === "juxtaposed" && /^[{]*[+\-\d]/.test(right))
           right = "\\left(" + right + "\\right)";
       }
-      out = write(args[0], rank + (op === "==" ? 1 : 0)) + sign + right;
+      out =
+        write(args[0], rank + (op === "==" ? 1 : 0), breakable) +
+        (breakable ? "\u200b" : "") +
+        sign +
+        right;
     }
     return rank < parent ? "\\left(" + out + "\\right)" : out;
   }
-  return write(root, parent);
+  return write(root, parent, printBreaks);
 }
 function statementLatex(
   s: ReturnType<typeof statement>,
@@ -469,6 +480,7 @@ function statementLatex(
   scope?: Scope,
   product?: Equation["product"],
   semantic = false,
+  printBreaks = false,
 ) {
   const label = mathName;
   const left = s.name
@@ -476,7 +488,7 @@ function statementLatex(
       (s.params ? "\\left(" + s.params.map(label).join(";") + "\\right)" : "") +
       "\\coloneq "
     : "";
-  return left + tex(n, scope, false, 0, product, semantic);
+  return left + tex(n, scope, false, 0, product, semantic, printBreaks);
 }
 export function expressionLatex(
   source: string,
@@ -543,7 +555,15 @@ function equation(b: Equation, scope: Scope): Result {
     const n = tree(s.body);
     const definitionScope = s.params ? new Map(scope) : scope;
     for (const p of s.params ?? []) definitionScope.set(p, { id: "" });
-    result.latex = statementLatex(s, n, definitionScope, b.product);
+    result.printTerms = statementLatex(
+      s,
+      n,
+      definitionScope,
+      b.product,
+      false,
+      true,
+    ).split("\u200b");
+    result.latex = result.printTerms.join("");
     if (s.params) {
       references(n, definitionScope, s.params, result);
       scope.set(name, {
@@ -560,8 +580,18 @@ function equation(b: Equation, scope: Scope): Result {
         display:
           numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
       });
-      if (b.substitution && result.dependencies.size)
-        result.substitution = tex(n, scope, true, 0, b.product);
+      if (b.substitution && result.dependencies.size) {
+        result.printSubstitution = tex(
+          n,
+          scope,
+          true,
+          0,
+          b.product,
+          false,
+          true,
+        ).split("\u200b");
+        result.substitution = result.printSubstitution.join("");
+      }
       if (name) scope.set(name, { id: b.id, value });
     }
   } catch (e) {

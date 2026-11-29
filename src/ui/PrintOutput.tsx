@@ -64,9 +64,28 @@ export function PrintOutput({
     width: g.bodyWidth,
     height: g.bodyHeight,
   });
+  const originX = custom && Number.isFinite(area.x) ? area.x : 0;
+  const layout = useMemo(
+    () => ({
+      ...doc,
+      blocks: doc.blocks.map((b) => {
+        if (fit || b.kind !== "equation" || b.x < originX) return b;
+        const remaining = g.bodyWidth - ((b.x - originX) % g.bodyWidth);
+        return b.w > remaining ? { ...b, w: remaining } : b;
+      }),
+    }),
+    [doc, fit, g.bodyWidth, originX],
+  );
   const report = useMemo(
-    () => ({ ...doc, blocks: doc.blocks.filter((b) => !b.scratch) }),
-    [doc],
+    () => ({ ...layout, blocks: layout.blocks.filter((b) => !b.scratch) }),
+    [layout],
+  );
+  const equations = useMemo(
+    () =>
+      new Set(
+        report.blocks.filter((b) => b.kind === "equation").map((b) => b.id),
+      ),
+    [report],
   );
   const byId = useMemo(
     () => new Map(doc.blocks.map((b) => [b.id, b])),
@@ -76,15 +95,21 @@ export function PrintOutput({
   const dialog = useRef<HTMLDialogElement>(null);
   const measure = useRef<HTMLDivElement>(null);
   const [cache, setCache] = useState<{
-    doc: Worksheet;
+    document: Worksheet;
+    layout: Worksheet;
     boxes: PrintBox[];
   } | null>(null);
-  const measured = cache?.doc === doc ? cache.boxes : null;
+  const measured = cache?.document === doc ? cache.boxes : null;
+  const needsMeasure = (open || printing) && cache?.layout !== layout;
   useLayoutEffect(() => {
-    if (measure.current && !measured) {
-      setCache({ doc, boxes: measureRegions(measure.current, doc) });
+    if (measure.current && needsMeasure) {
+      setCache({
+        document: doc,
+        layout,
+        boxes: measureRegions(measure.current, layout),
+      });
     }
-  }, [doc, measured, open, printing]);
+  }, [doc, layout, needsMeasure]);
   useEffect(() => {
     if (open && measured && !dialog.current?.open) dialog.current?.showModal();
   }, [open, measured]);
@@ -96,25 +121,36 @@ export function PrintOutput({
       g,
       custom ? area : null,
       fit,
+      equations,
     );
-  }, [open, printing, measured, byId, doc, g, custom, area, fit]);
+  }, [open, printing, measured, byId, doc, g, custom, area, fit, equations]);
+  const measurement = needsMeasure && (
+    <div ref={measure} className="print-measure" aria-hidden="true" inert>
+      <RegionLayer
+        className="measurement-regions"
+        origin={{ x: 0, y: 0 }}
+        blocks={layout.blocks}
+        results={results}
+      />
+    </div>
+  );
   if (!plan)
-    return open || printing ? (
-      <PrintMath.Provider value={true}>
-        <div ref={measure} className="print-measure" aria-hidden="true" inert>
-          <RegionLayer
-            className="measurement-regions"
-            origin={{ x: 0, y: 0 }}
-            blocks={doc.blocks}
-            results={results}
-          />
-        </div>
-      </PrintMath.Provider>
-    ) : null;
+    return <PrintMath.Provider value={true}>{measurement}</PrintMath.Provider>;
   const { tiles, scale, error } = plan,
     total = tiles.length,
     active = Math.min(current, total);
   const chosen = printNumbers(range, total);
+  const warnings =
+    measured?.filter((b) => {
+      if (
+        !equations.has(b.id) ||
+        !tiles.some((tile) => tile.ids.includes(b.id))
+      )
+        return false;
+      const w = g.bodyWidth / scale;
+      const remaining = w - ((b.x - originX) % w);
+      return b.height > g.bodyHeight / scale || b.width > remaining + 1;
+    }) ?? [];
   function sheet(n: number) {
     const tile = tiles[n - 1],
       ids = new Set(tile.ids);
@@ -140,6 +176,7 @@ export function PrintOutput({
   const zoom = Math.min(330 / g.width, 350 / g.height);
   return (
     <PrintMath.Provider value={true}>
+      {measurement}
       {open && (
         <dialog
           ref={dialog}
@@ -215,24 +252,30 @@ export function PrintOutput({
               />
             </label>
           </div>
+          {warnings.length > 0 && (
+            <p role="status">
+              Equação que excede o espaço útil:{" "}
+              {warnings.map((b) => byId.get(b.id)?.label || b.id).join(", ")}.
+              Escolha “Ajustar à largura” em Escala ou altere o formato e a
+              orientação em Papel e quebras.
+            </p>
+          )}
           {scratchCount > 0 && (
             <p>Regiões omitidas como rascunho: {scratchCount}</p>
           )}
-          {measured &&
-            ((!error && chosen.length > 0) ||
-              plan.empty) && (
-              <PrintDiagnostics
-                key={JSON.stringify([custom, area, fit, range])}
-                doc={doc}
-                boxes={measured}
-                area={custom ? area : null}
-                tiles={tiles}
-                pages={chosen}
-                results={results}
-                onInspect={onInspect}
-                onApply={onApply}
-              />
-            )}
+          {measured && ((!error && chosen.length > 0) || plan.empty) && (
+            <PrintDiagnostics
+              key={JSON.stringify([custom, area, fit, range])}
+              doc={doc}
+              boxes={measured}
+              area={custom ? area : null}
+              tiles={tiles}
+              pages={chosen}
+              results={results}
+              onInspect={onInspect}
+              onApply={onApply}
+            />
+          )}
           {error ? (
             <p role="status">{error}</p>
           ) : (
