@@ -187,19 +187,22 @@ export function reservedName(name: string) {
     builtins.has(name)
   );
 }
+const assignmentOperator = /::=|[≔≡]|:=|:(?!=)/;
+
 export function statement(source: string) {
-  const raw = canonicalNames(source)
-    .trim()
-    .replace(/:(?!=)/, ":=");
+  const raw = canonicalNames(source).trim();
   const evaluate = /(?<![:=<>!])=$/.test(raw);
   const clean = evaluate ? raw.slice(0, -1).trimEnd() : raw;
-  const at = clean.indexOf(":=");
-  if (at < 0) return { name: "", params: null, evaluate, body: clean };
-  const lhs = clean.slice(0, at).trim();
+  const operator = assignmentOperator.exec(clean);
+  if (!operator)
+    return { name: "", params: null, evaluate, body: clean, global: false };
+  const lhs = clean.slice(0, operator.index).trim();
+  const global = /::=|[≔≡]/.test(operator[0]);
   const match = /^([\p{L}][\p{L}\p{N}\p{M}_]*)(?:\(([^()]*)\))?$/u.exec(lhs);
   if (!match || reservedName(match[1]))
     throw new Error(
-      "Use um nome de variável ou uma função, como M(x), antes de :=.",
+      "Use um nome de variável ou uma função, como M(x), antes de " +
+        (global ? "::=." : ":=."),
     );
   const params =
     match[2] === undefined ? null : match[2].split(/[;,]/).map((x) => x.trim());
@@ -211,7 +214,13 @@ export function statement(source: string) {
       new Set(params).size !== params.length)
   )
     throw new Error("Confira os argumentos da função.");
-  return { name: match[1], params, evaluate, body: clean.slice(at + 2).trim() };
+  return {
+    name: match[1],
+    params,
+    evaluate,
+    body: clean.slice(operator.index + operator[0].length).trim(),
+    global,
+  };
 }
 const binaryRanks = new Map([
   ["==", 1],
@@ -273,6 +282,7 @@ export function formulaSyntax(source: string) {
     return {
       name: s.name || null,
       parameters: s.params,
+      ...(s.global ? { scope: "global" as const } : {}),
       ...(s.evaluate ? { evaluate: true } : {}),
       expression: parsed(s.body).expression,
     };
@@ -324,7 +334,9 @@ export function canonicalLinear(source: string) {
     ? "(" + syntax.parameters.join("; ") + ")"
     : "";
   return (
-    (syntax.name ? syntax.name + params + " := " : "") +
+    (syntax.name
+      ? syntax.name + params + (syntax.scope ? " ::= " : " := ")
+      : "") +
     linearExpression(syntax.expression) +
     (syntax.evaluate ? " =" : "")
   );
@@ -340,7 +352,7 @@ export interface SymbolToken {
 }
 // Offsets refer to the original UTF-16 source, so role changes replace one token.
 export function symbolTokens(source: string): SymbolToken[] {
-  const assignment = /:=?/.exec(source);
+  const assignment = assignmentOperator.exec(source);
   const offset = assignment ? assignment.index + assignment[0].length : 0;
   const body = source.slice(offset);
   const quantities = [...body.matchAll(quantitySuffix)].map((m) => ({
