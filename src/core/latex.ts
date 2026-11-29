@@ -19,6 +19,20 @@ const words = new Map(
     rparen: ")",
     lbrack: "[",
     rbrack: "]",
+    le: "<=",
+    leq: "<=",
+    ge: ">=",
+    geq: ">=",
+    ne: "!=",
+    neq: "!=",
+    lt: "<",
+    gt: ">",
+    land: " && ",
+    wedge: " && ",
+    lor: " || ",
+    vee: " || ",
+    neg: " not ",
+    lnot: " not ",
     sin: "sin",
     cos: "cos",
     tan: "tan",
@@ -54,6 +68,27 @@ export function fromLatex(latex: string, semantic = false): string {
     .replaceAll("{,}", ",");
   let i = 0;
   let role: string | undefined;
+  const rowEnd = "\\\\";
+  const casesEnd = "\\end{cases}";
+  function readCases(depth: number): string {
+    const parts = [];
+    while (i < s.length) {
+      const value = read(false, depth + 1, true).trim();
+      if (s[i++] !== "&" || !value)
+        throw new Error("Preencha o valor e a condição de cada trecho.");
+      const test = read(false, depth + 1, true).trim();
+      if (test === "senão" && parts.length && s.startsWith(casesEnd, i)) {
+        i += casesEnd.length;
+        return "casos{" + [...parts, value].join("; ") + "}";
+      }
+      const condition = /^se\s*(.+)$/.exec(test)?.[1];
+      if (!condition || test === "senão" || !s.startsWith(rowEnd, i))
+        throw new Error("Use se nas condições e senão no último trecho.");
+      parts.push(condition, value);
+      i += rowEnd.length;
+    }
+    throw new Error("Informe uma alternativa final para a função por trechos.");
+  }
   function group(depth: number): string {
     while (s[i] === " ") i++;
     if (i >= s.length || s[i] === "}") throw new Error("Expressão incompleta.");
@@ -95,6 +130,11 @@ export function fromLatex(latex: string, semantic = false): string {
     }
     if (cmd === "placeholder")
       throw new Error("Preencha o espaço vazio da fórmula.");
+    if (cmd === "begin") {
+      const environment = group(depth);
+      if (environment === "cases") return readCases(depth);
+      throw new Error("Ambiente LaTeX ainda não suportado: " + environment + ".");
+    }
     if (cmd === "htmlData") {
       const attribute = group(depth);
       const match = /^ms-role=(auto|variable|unit|constant)$/.exec(attribute);
@@ -179,9 +219,11 @@ export function fromLatex(latex: string, semantic = false): string {
     if (word !== undefined) return word;
     throw new Error("Comando LaTeX ainda não suportado: \\" + cmd + ".");
   }
-  function read(braced: boolean, depth: number): string {
+  function read(braced: boolean, depth: number, cell = false): string {
     let out = "";
     while (i < s.length) {
+      if (cell && (s[i] === "&" || s.startsWith(rowEnd, i) || s.startsWith(casesEnd, i)))
+        return out;
       const c = s[i++];
       if (c === "}") {
         if (!braced) throw new Error("Chaves desequilibradas.");
