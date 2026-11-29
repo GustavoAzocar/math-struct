@@ -120,9 +120,9 @@ export function pageIndexAt(breaks: PageBreak[], y: number) {
   const next = breaks.findIndex((p) => p.startY > y);
   return next < 0 ? breaks.length - 1 : Math.max(0, next - 1);
 }
-export function projectPages(doc: Worksheet): Sheet[] {
+export function projectPages(doc: Worksheet, reportFileName?: string): Sheet[] {
   const { breaks } = doc.print;
-  const geometry = paperGeometry(doc.print);
+  const geometry = paperGeometry(doc.print, reportFileName);
   const pages: Sheet[] = breaks.map((p, i) => ({
     ...p,
     endY:

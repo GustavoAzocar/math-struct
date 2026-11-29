@@ -37,6 +37,7 @@ function scratchOrigins(
 }
 
 export function PrintOutput({
+  reportFileName,
   doc,
   results,
   printing,
@@ -47,13 +48,17 @@ export function PrintOutput({
 }: {
   doc: Worksheet;
   results: Map<string, Result>;
+  reportFileName: string;
   printing: boolean;
   open: boolean;
   onClose: () => void;
   onInspect: (id: string) => void;
   onApply: (position: Position) => void;
 }) {
-  const g = useMemo(() => paperGeometry(doc.print), [doc.print]);
+  const g = useMemo(
+    () => paperGeometry(doc.print, reportFileName),
+    [doc.print, reportFileName],
+  );
   const [custom, setCustom] = useState(false),
     [fit, setFit] = useState(false),
     [range, setRange] = useState(""),
@@ -156,6 +161,7 @@ export function PrintOutput({
       ids = new Set(tile.ids);
     return (
       <Paper
+        reportFileName={reportFileName}
         key={n}
         doc={doc}
         index={n - 1}

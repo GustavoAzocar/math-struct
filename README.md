@@ -55,6 +55,10 @@ Em **Papel e quebras**, escolha A4, A3 ou Carta, retrato/paisagem e as quatro ma
 
 No inspetor, marque **Rascunho (omitir do relatório)** para manter uma conta auxiliar na folha. As regiões seguintes continuam usando o valor calculado. A prévia identifica as origens de rascunho dos resultados e permite abri-las no editor. Desmarque a opção para voltar a emitir a região.
 
+Em **Papel e quebras → Identificação do relatório e padrão do escritório**, informe obra, autor, revisão e rodapé. Você pode incluir o nome do arquivo e incorporar uma imagem PNG, JPEG ou WebP de até 512 KiB. **Primeira página diferente** permite acrescentar um texto de abertura e mostrar a imagem apenas na primeira folha. A numeração usa as folhas físicas do relatório completo, inclusive quando você emite só um intervalo.
+
+**Salvar padrão do escritório** reutiliza papel, margens e identificação nos novos documentos deste perfil. **Aplicar padrão nesta memória** copia as configurações para o arquivo aberto. Cada arquivo salvo leva a própria identificação e imagem.
+
 Na saída em papel, somas, diferenças e comparações podem continuar na linha seguinte. Frações, subscritos, sinais unários e valores com unidade permanecem agrupados. Quando possível, a paginação antecipa a quebra para imprimir a equação, a substituição e o resultado juntos. Se um grupo exceder o espaço útil, confira o aviso na prévia e ajuste a escala, a orientação ou o formato do papel.
 
 O **Diagnóstico de impressão** identifica sobreposições, cortes no papel ou na área selecionada e exclusões previstas. Escolha uma região para localizá-la na área livre. Em **Prévia da separação**, confira a nova coordenada Y e as mudanças na ordem de cálculo e nas definições usadas. **Aplicar separação** move apenas a região escolhida. Use **Desfazer** para restaurar a posição anterior.

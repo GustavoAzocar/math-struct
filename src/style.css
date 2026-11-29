@@ -1389,3 +1389,15 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 
 :is(.print-content, .print-measure) .substituted { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; }
 :is(.print-content, .print-measure) .print-math { display: inline-block; flex: none; white-space: nowrap; }
+
+.report-settings { margin-top: 8px; font-size: 12px; }
+.report-settings summary { cursor: pointer; font-weight: 600; }
+.report-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-block: 10px; }
+.report-fields label { display: block; }
+.report-fields input[type=checkbox] { width: auto; margin-right: 4px; }
+.report-head img { display:block; width: 120px; max-width:100%; height:36px; object-fit:contain; object-position:left; margin-bottom:4px; }
+.sheet .report-head h1 { font-size:22px; line-height:30px; letter-spacing:normal; margin:0 0 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.report-foot { display:block; padding-top:6px; }
+.report-line { font:11px/15px monospace; height:15px; white-space:pre; }
+.report-folio { display:flex; gap:8px; justify-content:space-between; line-height:15px; }
+.report-folio span:first-child { display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
