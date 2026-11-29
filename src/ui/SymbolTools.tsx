@@ -7,6 +7,7 @@ import {
   prettyName,
   reservedName,
   setTokenRole,
+  unitSpelling,
   symbolTokens,
 } from "../core/syntax";
 
@@ -28,7 +29,7 @@ export function symbolDescription(use: SymbolUse) {
         : " · automática"
       : "";
   return (
-    prettyName(use.name) +
+    (use.role === "unit" ? unitSpelling(use.name) : prettyName(use.name)) +
     (prettyName(use.name) !== use.name ? " (" + use.name + ")" : "") +
     " — " +
     role +
@@ -153,10 +154,7 @@ export function SymbolTools({
                       source,
                       token,
                       e.target.value as
-                        | "auto"
-                        | "variable"
-                        | "unit"
-                        | "constant",
+                        "auto" | "variable" | "unit" | "constant",
                     ),
                   );
                   setError("");

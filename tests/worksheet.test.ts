@@ -383,3 +383,66 @@ describe("rastreio de falhas da memória", () => {
     expect(ids(r, plot.id)).toEqual([]);
   });
 });
+
+describe("temperaturas absolutas e variações", () => {
+  it.each([
+    ["-40 °C", "°F", -40, "°F"],
+    ["-459,67 °F", "K", 0, "K"],
+    ["32°F == 0 °C", "", 1, ""],
+    ["18 Δ°F + 20 °C", "°F", 86, "°F"],
+    ["30 °C - 18 Δ°F", "°C", 20, "°C"],
+    ["10 ΔK - 18 Δ°F", "Δ°C", 0, "Δ°C"],
+    ["-18 Δ°F * 2", "ΔK", -20, "ΔK"],
+    ["max(32 °F; 10 °C)", "°C", 10, "°C"],
+    ["10 W/(2 Δ°C)", "W/K", 5, "W/K"],
+    ["(5 W/K) * (2 Δ°C)", "W", 10, "W"],
+  ] as const)("calcula %s em %s", (expression, unit, value, expectedUnit) => {
+    const r = result(expression, unit);
+    expect(r.error).toBeUndefined();
+    expect(r.number).toBeCloseTo(value, 10);
+    expect(r.unit).toBe(expectedUnit);
+  });
+  it.each([
+    ["10 °C + 20 °C", "", /duas temperaturas absolutas/],
+    ["20 °C + 1 m", "", /outra dimensão/],
+    ["1 ΔK - 2 K", "", /absoluta de uma variação/],
+    ["20 °C", "Δ°F", /escala absoluta/],
+    ["20 °C", "m", /escala de temperatura/],
+    ["20 m", "K", /dimensão de temperatura/],
+    ["-1 K", "", /zero kelvin/],
+    ["0 K - 1 ΔK", "", /zero kelvin/],
+  ] as const)("explica %s em %s", (source, unit, error) => {
+    expect(result(source, unit).error).toMatch(error);
+  });
+  it("aplica a escala afim aos valores de x de um gráfico", () => {
+    const d = worksheet([]);
+    d.blocks.push({
+      ...createBlock("plot", 0, 0),
+      kind: "plot",
+      id: "plot",
+      expression: "x - 32 °F",
+      variable: "x",
+      start: "32 °F",
+      end: "212 °F",
+      xUnit: "°C",
+      yUnit: "K",
+    });
+    const r = calculate(d).get("plot")!;
+    expect(r.error).toBeUndefined();
+    expect(r.plot?.yUnit).toBe("ΔK");
+    expect(r.plot?.points[40]).toEqual([50, 50]);
+  });
+  it("conserva o significado de K como variável fora de um literal de unidade", () => {
+    const d = worksheet([
+      "K := 4",
+      "2*K",
+      "2 K",
+      "f(x) := x + 18 Δ°F",
+      "f(20 °C)",
+    ]);
+    const r = calculate(deserialize(serialize(d)));
+    expect(r.get("1")?.number).toBe(8);
+    expect(r.get("2")?.display).toBe("2 K");
+    expect(r.get("4")?.display).toBe("30 °C");
+  });
+});

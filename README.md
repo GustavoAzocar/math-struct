@@ -87,6 +87,8 @@ O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra 
 
 ## Cálculo e revisão
 
+Use `°C`, `°F` e `K` para temperaturas absolutas e `Δ°C`, `Δ°F` e `ΔK` para variações. Por exemplo, `30 °C − 20 °C` produz `10 Δ°C`, e `20 °C + 18 Δ°F` produz `30 °C`. O campo **Unidade de saída** muda a escala de apresentação. Uma variação exibida em kelvin conserva o rótulo `ΔK`.
+
 O inspetor mostra **Símbolos da expressão** e a origem de cada variável. No editor, **Papéis dos símbolos** permite escolher uma ocorrência: `@m` fixa a unidade metro e `$m` exige uma variável, enquanto `m` usa o escopo. **Apresentação matemática** configura fonte, tamanho, cor e negrito sem alterar nomes ou valores. [Política de nomes, constantes e unidades](docs/GRAMATICA.md#consultar-e-escolher-o-papel-de-um-símbolo)
 
 Para comparar grandezas, use `L == 125 cm`. Para escolher como exibir produtos, use **Multiplicação na folha** no inspetor. Uma expressão incompleta pode ser guardada como rascunho e retomada após reabrir o arquivo. [Gramática e exemplos de referência](docs/GRAMATICA.md)

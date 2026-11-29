@@ -257,6 +257,18 @@ export function Inspector({
                   </select>
                 </label>
               </div>
+              <details className="geometry">
+                <summary>Temperaturas e variações</summary>
+                <p>
+                  Escreva temperaturas em °C, °F ou K. Para variações, use Δ°C,
+                  Δ°F ou ΔK.
+                </p>
+                <p>
+                  Subtraia duas temperaturas para obter uma variação. Some ou
+                  subtraia uma variação para ajustar uma temperatura. Por
+                  exemplo, 20 °C + 18 Δ°F resulta em 30 °C.
+                </p>
+              </details>
               <label className="field">
                 Multiplicação na folha
                 <select
@@ -359,6 +371,13 @@ export function Inspector({
                       <Eye size={13} /> Resultado
                     </span>
                     <strong>{r.display}</strong>
+                    {r.temperatureKind && (
+                      <small>
+                        {r.temperatureKind === "absolute"
+                          ? "Temperatura absoluta"
+                          : "Variação de temperatura"}
+                      </small>
+                    )}
                     <button
                       className="text-button"
                       onClick={() => onSummary(b.id)}

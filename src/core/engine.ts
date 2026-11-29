@@ -3,6 +3,16 @@ import math, {
   type Scalar,
   type Unit,
 } from "mathjs/lib/browser/math.js";
+import {
+  combineTemperatures,
+  measureTemperature,
+  temperatureAt,
+  thermalFactor,
+  thermalNotation,
+  thermalUnit,
+  thermalValue,
+  type Temperature,
+} from "./temperature";
 import type { Equation, Plot, Worksheet } from "./model";
 import { ordered } from "./model";
 import { fromLatex } from "./latex";
@@ -17,10 +27,16 @@ import {
   isUnitName,
   normal,
   operatorRank,
+  unitSpelling,
   statement,
   tree,
 } from "./syntax";
 export { isUnitName, normal, prettyName, statement, tree } from "./syntax";
+
+type Value = Scalar | Temperature;
+const isTemperature = (value: Value): value is Temperature =>
+  typeof value === "object" && value !== null && "kelvin" in value;
+const kelvinUnit = math.unit(1, "K");
 
 export function mathName(name: string): string {
   const [first, ...rest] = name.split("_");
@@ -35,9 +51,13 @@ export function mathName(name: string): string {
 function unitKey(name: string) {
   return name === "tf" ? "kgf" : name.replace(/^([cm]*m)([23])$/, "$1^$2");
 }
-function unitQuantity(name: string): Unit {
+function ordinaryUnit(name: string): Unit {
   if (!isUnitName(name)) throw new Error(`Unidade desconhecida: ${name}.`);
   return math.unit(name === "tf" ? 1000 : 1, unitKey(name));
+}
+function unitQuantity(name: string): Value {
+  const temp = thermalUnit(name);
+  return temp ? temperatureAt(1, temp) : ordinaryUnit(name);
 }
 function outputUnit(raw: string) {
   const u = normal(raw).replace(/\b(mm|cm|m)([23])\b/g, "$1^$2");
@@ -61,7 +81,7 @@ export interface SymbolUse {
 export interface Binding {
   id: string;
   pending?: boolean;
-  value?: Scalar;
+  value?: Value;
   fn?: { id: string; params: string[]; node: MathNode; scope: Scope };
   error?: string;
   diagnostic?: DiagnosticStep;
@@ -143,9 +163,10 @@ export interface Result extends DefinitionReferences {
   latex: string;
   printTerms?: string[];
   printSubstitution?: string[];
-  value?: Scalar;
+  value?: Value;
   number?: number;
   unit?: string;
+  temperatureKind?: Temperature["kind"];
   display?: string;
   substitution?: string;
   error?: string;
@@ -175,22 +196,38 @@ export const unitText = (u: string) =>
     .replaceAll("^3", "³")
     .replaceAll("^4", "⁴")
     .replace(/\s*\/\s*/g, "/");
-const isUnit = (a: Scalar): a is Unit =>
-  typeof a === "object" && a !== null && a.isUnit === true;
-function finite(a: Scalar): Scalar {
+const isUnit = (a: Value): a is Unit =>
+  typeof a === "object" && a !== null && "isUnit" in a && a.isUnit === true;
+function finiteScalar(a: Scalar): Scalar {
   const n = typeof a === "number" ? a : isUnit(a) ? a.value : NaN;
   if (!Number.isFinite(n))
     throw new Error("O cálculo não tem resultado real finito.");
   return isUnit(a) && a.dimensions.every((d) => Math.abs(d) < 1e-12) ? n : a;
 }
-function numeric(a: Scalar): number {
+function finite(a: Value): Value {
+  if (isTemperature(a)) return a;
+  const v = finiteScalar(a);
+  return isUnit(v) && v.equalBase(kelvinUnit)
+    ? thermalValue(v.value, { kind: "difference", scale: "K" })
+    : v;
+}
+function numeric(a: Value): number {
   const v = finite(a);
   if (typeof v !== "number")
     throw new Error("A função requer um valor adimensional.");
   return v;
 }
-export function measure(value: Scalar, target = "") {
+export function measure(value: Value, target = "") {
   const v = finite(value);
+  const temp = thermalUnit(thermalNotation(target.trim()));
+  if (isTemperature(v)) {
+    if (target.trim() && !temp)
+      throw new Error(
+        "A unidade de saída precisa ser uma escala de temperatura.",
+      );
+    return measureTemperature(v, temp);
+  }
+  if (temp) throw new Error("A grandeza não tem dimensão de temperatura.");
   if (!target.trim()) {
     if (typeof v === "number") return { n: v, u: "" };
     const u = v.formatUnits();
@@ -218,22 +255,32 @@ function unitScale(source: string): Scalar {
   function scale(t: MathNode): Scalar {
     if (t.type === "ParenthesisNode") return scale(t.content!);
     if (t.type === "ConstantNode") return Number(t.value);
-    if (t.type === "SymbolNode")
-      return unitQuantity(t.name!.replace(/^u__/, ""));
+    if (t.type === "SymbolNode") {
+      const name = t.name!.replace(/^u__/, "");
+      const tUnit = thermalUnit(name);
+      if (tUnit) {
+        if (tUnit.kind === "absolute" && tUnit.scale !== "K")
+          throw new Error(
+            "Use uma variação de temperatura em uma unidade composta.",
+          );
+        return math.unit(thermalFactor(tUnit), "K");
+      }
+      return ordinaryUnit(name);
+    }
     if (t.type === "OperatorNode" && ["*", "/", "^", "-"].includes(t.op!)) {
       const args = t.args!.map(scale);
       if (t.op === "-" && args.length !== 1)
         throw new Error("Unidade inválida.");
-      return operate(t.op!, args);
+      return scalarOperation(t.op!, args);
     }
     throw new Error("Unidade inválida.");
   }
-  const out = finite(scale(n));
+  const out = finiteScalar(scale(n));
   if ((typeof out === "number" ? out : out.value) <= 0)
     throw new Error("Unidade inválida.");
   return out;
 }
-function operate(op: string, args: Scalar[]): Scalar {
+function scalarOperation(op: string, args: Scalar[]): Scalar {
   const [a, b] = args;
   switch (op) {
     case "+":
@@ -252,17 +299,72 @@ function operate(op: string, args: Scalar[]): Scalar {
       throw new Error("Operador fora do conjunto numérico desta versão.");
   }
 }
-function builtin(name: string, args: Scalar[]): Scalar {
+function asScalar(value: Value): Scalar {
+  if (!isTemperature(value)) return value;
+  if (value.kind === "absolute" && value.scale !== "K")
+    throw new Error(
+      "Em produtos e quocientes com outras grandezas, use temperatura absoluta em kelvin ou uma variação com Δ.",
+    );
+  return math.unit(value.kelvin, "K");
+}
+function operate(op: string, args: Value[]): Value {
+  const [a, b] = args;
+  if (!isTemperature(a) && !isTemperature(b))
+    return scalarOperation(op, args as Scalar[]);
+  if (args.length === 1 && isTemperature(a)) {
+    if (op === "+") return a;
+    if (a.kind === "absolute")
+      throw new Error(
+        "Não se pode inverter o sinal de uma temperatura absoluta.",
+      );
+    return thermalValue(-a.kelvin, a);
+  }
+  if (op === "+" || op === "-" || op === "==") {
+    if (!isTemperature(a) || !isTemperature(b))
+      throw new Error(
+        "Temperatura e grandeza de outra dimensão são incompatíveis nesta operação.",
+      );
+    if (op === "==") {
+      if (a.kind !== b.kind)
+        throw new Error(
+          "Compare duas temperaturas absolutas ou duas variações.",
+        );
+      return math.equal(a.kelvin, b.kelvin) ? 1 : 0;
+    }
+    return combineTemperatures(op, a, b);
+  }
+  if (isTemperature(a) && typeof b === "number" && (op === "*" || op === "/"))
+    return thermalValue(op === "*" ? a.kelvin * b : a.kelvin / b, a);
+  if (typeof a === "number" && isTemperature(b) && op === "*")
+    return thermalValue(a * b.kelvin, b);
+  return scalarOperation(op, args.map(asScalar));
+}
+function builtin(name: string, args: Value[]): Value {
   if (["min", "max"].includes(name)) {
     if (!args.length) throw new Error("Informe os argumentos da função.");
     return args.reduce((a, b) => {
-      const delta = finite(math.subtract(a, b));
+      if (isTemperature(a) || isTemperature(b)) {
+        if (!isTemperature(a) || !isTemperature(b) || a.kind !== b.kind)
+          throw new Error(
+            "Compare duas temperaturas absolutas ou duas variações.",
+          );
+        return (name === "min" ? a.kelvin <= b.kelvin : a.kelvin >= b.kelvin)
+          ? a
+          : b;
+      }
+      const delta = finiteScalar(math.subtract(a, b));
       const n = typeof delta === "number" ? delta : delta.value;
       return (name === "min" ? n <= 0 : n >= 0) ? a : b;
     });
   }
   if (args.length !== 1) throw new Error("Esta função recebe um argumento.");
   const a = args[0];
+  if (isTemperature(a)) {
+    if (name === "abs") return thermalValue(Math.abs(a.kelvin), a);
+    throw new Error(
+      "Esta função não aceita temperaturas ou variações de temperatura.",
+    );
+  }
   if (name === "abs") return math.abs(a);
   if (name === "sqrt") return math.sqrt(a);
   if (["sin", "cos", "tan"].includes(name)) {
@@ -308,11 +410,7 @@ function recordSymbol(refs: DefinitionReferences, use: SymbolUse) {
   )
     refs.symbols.push(use);
 }
-function symbol(
-  name: string,
-  scope: Scope,
-  refs: DefinitionReferences,
-): Scalar {
+function symbol(name: string, scope: Scope, refs: DefinitionReferences): Value {
   if (name.startsWith("u__")) {
     recordSymbol(refs, { name: name.slice(3), role: "unit", explicit: true });
     return unitQuantity(name.slice(3));
@@ -384,7 +482,7 @@ function visit(
   budget: { left: number },
   site: EvaluationSite,
   depth = 0,
-): Scalar {
+): Value {
   return atNode(site, node, () => {
     if (--budget.left < 0 || depth > 64)
       throw new Error("Expressão excede o limite de complexidade.");
@@ -397,8 +495,27 @@ function visit(
       return finite(node.value);
     }
     if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
-    if (node.type === "OperatorNode")
-      return finite(operate(node.op!, node.args!.map(next)));
+    if (node.type === "OperatorNode") {
+      const args = node.args!.map(next);
+      const right = node.args![1];
+      // Attaching a scale to a coordinate (20 °C) differs from multiplying a
+      // temperature variable by a scalar, which acts on its value in kelvin.
+      if (
+        node.op === "*" &&
+        typeof args[0] === "number" &&
+        right?.type === "SymbolNode" &&
+        isTemperature(args[1])
+      ) {
+        const name = right.name!;
+        const unit = name.startsWith("u__")
+          ? thermalUnit(name.slice(3))
+          : !scope.has(name)
+            ? thermalUnit(name)
+            : undefined;
+        if (unit) return temperatureAt(args[0], unit);
+      }
+      return finite(operate(node.op!, args));
+    }
     if (node.type === "FunctionNode" && typeof node.fn === "object") {
       const name = node.fn.name,
         args = node.args!.map(next);
@@ -473,7 +590,7 @@ function references(
   });
 }
 export function texUnit(u: string) {
-  return `\\mathrm{${unitText(u)
+  return `\\mathrm{${unitText(unitSpelling(u))
     .replace(/[{}\\]/g, "")
     .replaceAll("·", "\\,")
     .replaceAll("²", "^{2}")
@@ -704,6 +821,7 @@ function equation(b: Equation, scope: Scope): Result {
         value,
         number: v.n,
         unit: v.u,
+        temperatureKind: isTemperature(value) ? value.kind : undefined,
         display:
           numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
       });
@@ -750,7 +868,12 @@ function graph(b: Plot, scope: Scope): Result {
       last = evaluate(tree(b.end), scope);
     const lo = measure(first, b.xUnit),
       hi = measure(last, b.xUnit || lo.u);
-    if (hi.n <= lo.n || typeof first !== typeof last)
+    if (
+      hi.n <= lo.n ||
+      typeof first !== typeof last ||
+      (isTemperature(first) &&
+        (!isTemperature(last) || first.kind !== last.kind))
+    )
       throw new Error(
         "O fim do domínio precisa ser maior que o início e usar uma unidade compatível.",
       );
@@ -758,15 +881,20 @@ function graph(b: Plot, scope: Scope): Result {
     references(n, scope, [variable], result, { regionId: b.id, root: n });
     const points: Curve["points"] = [],
       local = new Map(scope);
-    let yUnit: string | undefined = b.yUnit || undefined;
+    let yUnit: string | undefined;
+    const xTemperature = thermalUnit(thermalNotation(lo.u));
     let cause: unknown;
     for (let i = 0; i <= 80; i++) {
       const x = lo.n + ((hi.n - lo.n) * i) / 80;
       local.set(variable, {
         id: "",
-        value: lo.u ? math.multiply(x, unitScale(lo.u)) : x,
+        value: xTemperature
+          ? temperatureAt(x, xTemperature)
+          : lo.u
+            ? math.multiply(x, unitScale(lo.u))
+            : x,
       });
-      let v: Scalar;
+      let v: Value;
       try {
         v = evaluate(n, local);
       } catch (e) {
@@ -774,8 +902,8 @@ function graph(b: Plot, scope: Scope): Result {
         points.push(null);
         continue;
       }
-      const y = measure(v, yUnit);
-      if (yUnit === undefined) yUnit = y.u;
+      const y = measure(v, yUnit ?? b.yUnit);
+      yUnit ??= y.u;
       points.push([x, y.n]);
     }
     if (points.every((p) => p === null))
