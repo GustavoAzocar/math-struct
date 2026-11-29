@@ -3,16 +3,18 @@ import {
   createElement,
   useContext,
   useEffect,
+  useId,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import type { MathfieldElement } from "mathlive";
 import { EditorFrame, type ActiveEditor } from "./InlineEditor";
 import { handleMathSelection } from "./mathSelection";
-import { expressionLatex } from "../core/engine";
+import { expressionLatex, mathName, visibleGlobals } from "../core/engine";
 import { SymbolTools } from "./SymbolTools";
 import type { Worksheet, MathAppearance } from "../core/model";
-import { statement, tree } from "../core/syntax";
+import { prettyName, statement, tree } from "../core/syntax";
 import { fromLatex } from "../core/latex";
 
 export const PrintMath = createContext(false);
@@ -81,15 +83,28 @@ export function VisualEditor({
   symbolDocument?: Worksheet;
 }) {
   const host = useRef<HTMLDivElement>(null),
-    field = useRef<MathfieldElement | null>(null);
+    field = useRef<MathfieldElement | null>(null),
+    linearField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(""),
     [ready, setReady] = useState(false);
   const [linear, setLinear] = useState(source),
     [mode, setMode] = useState<"visual" | "linear">(
       target.linear ? "linear" : "visual",
     );
-  const [liveSource, setLiveSource] = useState(
-    sourceFormat === "latex" ? "" : source,
+  const [liveDraft, setLiveDraft] = useState({ source, sourceFormat });
+  const [globalsOpen, setGlobalsOpen] = useState(false);
+  const globalsLabel = useId();
+  const globals = useMemo(
+    () =>
+      globalsOpen && symbolDocument
+        ? visibleGlobals(
+            symbolDocument,
+            target.id,
+            liveDraft.source,
+            liveDraft.sourceFormat,
+          )
+        : [],
+    [globalsOpen, symbolDocument, target.id, liveDraft],
   );
   const rawLatex = useRef(sourceFormat === "latex");
   const draft = useRef(source),
@@ -176,7 +191,7 @@ export function VisualEditor({
       rawLatex.current = false;
       draft.current = nextSource;
       setLinear(nextSource);
-      setLiveSource(nextSource);
+      setLiveDraft({ source: nextSource, sourceFormat: undefined });
       setReady(false);
       setMode(next);
       setError("");
@@ -192,7 +207,7 @@ export function VisualEditor({
         ? styledMath(expressionLatex(next, undefined, true), appearance)
         : undefined;
     setLinear(next);
-    setLiveSource(next);
+    setLiveDraft({ source: next, sourceFormat: undefined });
     if (mode === "visual" && field.current) {
       field.current.insert(latex!, {
         insertionMode: "replaceAll",
@@ -204,6 +219,35 @@ export function VisualEditor({
       draft.current = next;
     }
     onDraft({ source: next, sourceFormat: undefined });
+  }
+  function updateLinear(source: string) {
+    setError("");
+    setLinear(source);
+    const draft = { source, sourceFormat: undefined };
+    setLiveDraft(draft);
+    onDraft(draft);
+  }
+  function insertToken(linearToken: string, latex: string, insideCall = false) {
+    if (mode === "visual") {
+      field.current?.insert(latex);
+      field.current?.focus();
+      return;
+    }
+    const input = linearField.current;
+    if (!input) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    if (
+      input.value.length - (end - start) + linearToken.length > input.maxLength
+    )
+      return;
+    input.setRangeText(linearToken, start, end, "end");
+    if (insideCall) {
+      const caret = start + linearToken.length - 1;
+      input.setSelectionRange(caret, caret);
+    }
+    updateLinear(input.value);
+    input.focus();
   }
   return (
     <EditorFrame
@@ -246,11 +290,13 @@ export function VisualEditor({
               const latex = field.current?.getValue() ?? "";
               try {
                 const source = value();
-                setLiveSource(source);
-                onDraft({ source, sourceFormat: undefined });
+                const draft = { source, sourceFormat: undefined };
+                setLiveDraft(draft);
+                onDraft(draft);
               } catch {
-                setLiveSource("");
-                onDraft({ source: latex, sourceFormat: "latex" });
+                const draft = { source: latex, sourceFormat: "latex" as const };
+                setLiveDraft(draft);
+                onDraft(draft);
               }
             }}
           />
@@ -285,21 +331,67 @@ export function VisualEditor({
         </>
       ) : (
         <input
+          ref={linearField}
           autoFocus
           className="source-input"
           aria-label="Entrada linear"
           value={linear}
           maxLength={1200}
-          onChange={(e) => {
-            setError("");
-            setLinear(e.target.value);
-            setLiveSource(e.target.value);
-            onDraft({ source: e.target.value, sourceFormat: undefined });
-          }}
+          onChange={(e) => updateLinear(e.target.value)}
         />
       )}
+      <details
+        className="math-symbols global-suggestions"
+        onToggle={(e) => setGlobalsOpen(e.currentTarget.open)}
+      >
+        <summary>Escopo global</summary>
+        <div className="palette">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insertToken(" ::= ", "\\equiv")}
+          >
+            Definir global {mode === "visual" ? "(≡)" : "(::=)"}
+          </button>
+        </div>
+        {symbolDocument && (
+          <>
+            <div id={globalsLabel}>Globais disponíveis</div>
+            {globals.length ? (
+              <div
+                className="palette"
+                role="group"
+                aria-labelledby={globalsLabel}
+              >
+                {globals.map(({ name, id, params }) => {
+                  const args = params
+                    ? "(" + params.map(prettyName).join("; ") + ")"
+                    : "";
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        insertToken(
+                          name + (params ? "()" : ""),
+                          mathName(name) + (params ? "\\left(#?\\right)" : ""),
+                          Boolean(params),
+                        )
+                      }
+                    >
+                      {prettyName(name)}
+                      {args}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : <div>Nenhuma global disponível nesta posição.</div>}
+          </>
+        )}
+      </details>
       <SymbolTools
-        source={liveSource}
+        source={liveDraft.sourceFormat ? "" : liveDraft.source}
         doc={symbolDocument}
         regionId={target.id}
         onChange={changeRole}

@@ -362,6 +362,7 @@ export function Inspector({
                   Confirme a edição para recalcular o resultado.
                 </p>
               )}
+              {r?.scope === "global" && <p className="hint">Definição global</p>}
               {r?.error ? (
                 <p className="error">{r.error}</p>
               ) : (

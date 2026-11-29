@@ -130,12 +130,20 @@ function atNode<T>(site: EvaluationSite, node: MathNode, evaluate: () => T): T {
   } catch (error) {
     if (error instanceof TracedError && error.step.regionId === site.regionId)
       throw error;
-    const cause =
-      error instanceof TracedError
-        ? error.step
-        : error instanceof InvalidBinding
-          ? error.causeStep
-          : undefined;
+    let cause: DiagnosticStep | undefined;
+    if (error instanceof TracedError) cause = error.step;
+    else if (error instanceof InvalidBinding) cause = error.causeStep;
+    else if (
+      error instanceof UnresolvedName &&
+      error.global &&
+      error.definitionId &&
+      error.definitionId !== site.regionId
+    ) {
+      cause = {
+        regionId: error.definitionId,
+        message: `Definição global de ${error.symbol} em posição posterior.`,
+      };
+    }
     const call = typeof node.fn === "object" ? node.fn.name : undefined;
     const argument = call && builtins.has(call) && node.args?.length === 1;
     const focus = argument ? node.args![0] : node;
@@ -389,7 +397,7 @@ class UnresolvedName extends Error {
   constructor(
     readonly symbol: string,
     readonly definitionId?: string,
-    global = false,
+    readonly global = false,
   ) {
     super(
       global

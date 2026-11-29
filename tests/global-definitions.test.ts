@@ -39,6 +39,7 @@ describe("definições globais", () => {
     expect(moved.get("f-def")?.error).toMatch(/antecipada.*a/);
     expect(moved.get("f-def")?.unresolved?.definitionId).toBe("a-def");
     expect(moved.get("call")?.diagnostic?.cause?.regionId).toBe("f-def");
+    expect(moved.get("f-def")?.diagnostic?.cause?.regionId).toBe("a-def");
   });
 
   it("explica ciclos entre variáveis e funções e aponta todas as origens", () => {
