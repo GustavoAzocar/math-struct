@@ -26,6 +26,7 @@ import {
   type Point,
 } from "../core/model";
 import { symbolDescription } from "./SymbolTools";
+import { identityHeader, reportLines } from "../core/paper";
 import type { PrintTile } from "../core/printPlan";
 import { LayoutOverlay } from "./LayoutOverlay";
 import type { Guide, RegionBox, RulerUnit } from "./layout";
@@ -70,6 +71,7 @@ export interface RegionProps {
   onJump?: (id: string) => void;
 }
 interface Props extends RegionProps {
+  reportFileName: string;
   projection?: { tile: PrintTile; scale: number; total: number };
   doc: Worksheet;
   page: Sheet;
@@ -801,9 +803,25 @@ export function RegionLayer({
   );
 }
 
-export function Paper({ doc, page, index, projection, ...actions }: Props) {
+export function Paper({
+  doc,
+  page,
+  index,
+  projection,
+  reportFileName,
+  ...actions
+}: Props) {
   const g = page.geometry;
   const height = page.contentHeight;
+  const report = doc.print.report;
+  const total = projection?.total ?? doc.print.breaks.length;
+  const reportText = (lines: string[]) =>
+    lines.map((line, i) => (
+      <div className="report-line" key={i}>
+        {line}
+      </div>
+    ));
+
   return (
     <article
       className={"sheet" + (actions.grid ? " grid" : "")}
@@ -822,15 +840,25 @@ export function Paper({ doc, page, index, projection, ...actions }: Props) {
         } as CSSProperties
       }
     >
-      <div className="sheet-head">
-        <div className="folio-head">
-          <span>
-            <i /> MEMÓRIA DE CÁLCULO
-          </span>
-          <span>MATHSTRUCT</span>
+      {report ? (
+        <header className="sheet-head report-head">
+          {report.logo && (!report.firstDifferent || index === 0) && (
+            <img src={report.logo} alt="Identificação gráfica" />
+          )}
+          <h1 title={page.name}>{page.name}</h1>
+          {reportText(identityHeader(report, g.bodyWidth, index === 0))}
+        </header>
+      ) : (
+        <div className="sheet-head">
+          <div className="folio-head">
+            <span>
+              <i /> MEMÓRIA DE CÁLCULO
+            </span>
+            <span>MATHSTRUCT</span>
+          </div>
+          <h1>{page.name}</h1>
         </div>
-        <h1>{page.name}</h1>
-      </div>
+      )}
       {projection ? (
         <div
           className="page-body"
@@ -864,18 +892,34 @@ export function Paper({ doc, page, index, projection, ...actions }: Props) {
           blocks={page.blocks}
         />
       )}
-      <footer className="sheet-footer">
-        <span>
-          <Sigma size={12} /> {doc.title}
-        </span>
-        <span>
-          {String(index + 1).padStart(2, "0")} /{" "}
-          {String(projection?.total ?? doc.print.breaks.length).padStart(
-            2,
-            "0",
-          )}
-        </span>
-      </footer>
+      {report ? (
+        <footer className="sheet-footer report-foot">
+          {reportText(reportLines(report.footer || "", g.bodyWidth))}
+          {report.fileName &&
+            reportText(reportLines(reportFileName, g.bodyWidth))}
+          <div className="report-folio">
+            <span>{doc.title}</span>
+            {report.numbering !== false && (
+              <b>
+                {index + 1}/{total}
+              </b>
+            )}
+          </div>
+        </footer>
+      ) : (
+        <footer className="sheet-footer">
+          <span>
+            <Sigma size={12} /> {doc.title}
+          </span>
+          <span>
+            {String(index + 1).padStart(2, "0")} /{" "}
+            {String(projection?.total ?? doc.print.breaks.length).padStart(
+              2,
+              "0",
+            )}
+          </span>
+        </footer>
+      )}
     </article>
   );
 }

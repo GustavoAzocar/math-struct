@@ -3,6 +3,7 @@ import {
   PAPER_FORMATS,
   type PrintSettings,
   type PaperName,
+  type ReportIdentity,
 } from "./paper";
 import { formulaSyntax } from "./syntax";
 import {
@@ -197,8 +198,8 @@ function migrateV1(d: Record<string, unknown>, ids: Set<string>) {
   };
 }
 
-function readV2(d: Record<string, unknown>, ids: Set<string>) {
-  const print = obj(d.print);
+export function readPrintSettings(raw: unknown): PrintSettings {
+  const print = obj(raw);
   if (
     typeof print.paper !== "string" ||
     !Object.hasOwn(PAPER_FORMATS, print.paper) ||
@@ -220,7 +221,39 @@ function readV2(d: Record<string, unknown>, ids: Set<string>) {
       left: num(margins.left, 0),
     };
   }
+  if (print.report !== undefined) {
+    const rawReport = obj(print.report);
+    const report: ReportIdentity = {};
+    for (const key of [
+      "project",
+      "author",
+      "revision",
+      "footer",
+      "firstHeading",
+    ] as const) {
+      if (rawReport[key] !== undefined) report[key] = str(rawReport[key], 180);
+    }
+    for (const key of ["firstDifferent", "fileName", "numbering"] as const) {
+      const value = rawReport[key];
+      if (value !== undefined) {
+        if (typeof value !== "boolean")
+          throw new Error("Opção de identificação inválida.");
+        report[key] = value;
+      }
+    }
+    if (rawReport.logo !== undefined) {
+      const logo = str(rawReport.logo, 700000);
+      if (!validImage(logo)) throw new Error("Identificação gráfica inválida.");
+      report.logo = logo;
+    }
+    settings.report = report;
+  }
   paperGeometry(settings);
+  return settings;
+}
+function readV2(d: Record<string, unknown>, ids: Set<string>) {
+  const print = obj(d.print);
+  const settings = readPrintSettings(print);
   const breaks = readPages(print.breaks).map((raw): PageBreak => {
     const page = obj(raw);
     const startY = num(page.startY, 0);
