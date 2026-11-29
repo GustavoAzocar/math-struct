@@ -10,7 +10,8 @@ import {
 } from "../core/printPlan";
 import { PrintMath } from "./MathView";
 import { Paper, RegionLayer } from "./Paper";
-import { measureRegions } from "./layout";
+import { PrintDiagnostics } from "./PrintDiagnostics";
+import { measureRegions, type Position } from "./layout";
 
 // Follow the definitions actually used, including linked results and intermediate equations.
 function scratchOrigins(
@@ -42,6 +43,7 @@ export function PrintOutput({
   open,
   onClose,
   onInspect,
+  onApply,
 }: {
   doc: Worksheet;
   results: Map<string, Result>;
@@ -49,6 +51,7 @@ export function PrintOutput({
   open: boolean;
   onClose: () => void;
   onInspect: (id: string) => void;
+  onApply: (position: Position) => void;
 }) {
   const g = useMemo(() => paperGeometry(doc.print), [doc.print]);
   const [custom, setCustom] = useState(false),
@@ -79,16 +82,22 @@ export function PrintOutput({
   const measured = cache?.doc === doc ? cache.boxes : null;
   useLayoutEffect(() => {
     if (measure.current && !measured) {
-      setCache({ doc, boxes: measureRegions(measure.current, report) });
+      setCache({ doc, boxes: measureRegions(measure.current, doc) });
     }
-  }, [doc, report, measured, open, printing]);
+  }, [doc, measured, open, printing]);
   useEffect(() => {
     if (open && measured && !dialog.current?.open) dialog.current?.showModal();
   }, [open, measured]);
   const plan = useMemo(() => {
     if ((!open && !printing) || !measured) return null;
-    return planPrint(measured, doc.print.breaks, g, custom ? area : null, fit);
-  }, [open, printing, measured, doc, g, custom, area, fit]);
+    return planPrint(
+      measured.filter((b) => !byId.get(b.id)?.scratch),
+      doc.print.breaks,
+      g,
+      custom ? area : null,
+      fit,
+    );
+  }, [open, printing, measured, byId, doc, g, custom, area, fit]);
   if (!plan)
     return open || printing ? (
       <PrintMath.Provider value={true}>
@@ -96,7 +105,7 @@ export function PrintOutput({
           <RegionLayer
             className="measurement-regions"
             origin={{ x: 0, y: 0 }}
-            blocks={report.blocks}
+            blocks={doc.blocks}
             results={results}
           />
         </div>
@@ -209,6 +218,21 @@ export function PrintOutput({
           {scratchCount > 0 && (
             <p>Regiões omitidas como rascunho: {scratchCount}</p>
           )}
+          {measured &&
+            ((!error && chosen.length > 0) ||
+              plan.empty) && (
+              <PrintDiagnostics
+                key={JSON.stringify([custom, area, fit, range])}
+                doc={doc}
+                boxes={measured}
+                area={custom ? area : null}
+                tiles={tiles}
+                pages={chosen}
+                results={results}
+                onInspect={onInspect}
+                onApply={onApply}
+              />
+            )}
           {error ? (
             <p role="status">{error}</p>
           ) : (

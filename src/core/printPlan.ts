@@ -16,7 +16,7 @@ export interface PrintTile extends PrintRect {
   name: string;
   ids: string[];
 }
-function overlaps(a: PrintRect, b: PrintRect) {
+export function overlaps(a: PrintRect, b: PrintRect) {
   return (
     a.x < b.x + b.width &&
     b.x < a.x + a.width &&
@@ -47,8 +47,8 @@ export function planPrint(
   const visible = boxes.filter((b) => overlaps(b, rect));
   const excluded = boxes.length - visible.length;
   const divided = new Set<string>();
-  function result(error = "") {
-    return { tiles, scale, excluded, divided: divided.size, error };
+  function result(error = "", empty = false) {
+    return { tiles, scale, excluded, divided: divided.size, error, empty };
   }
   if (
     ![
@@ -68,7 +68,7 @@ export function planPrint(
   )
     return result("Informe uma área válida em pixels da folha.");
   if (!visible.length)
-    return result("Área vazia: nenhuma região para imprimir.");
+    return result("Área vazia: nenhuma região para imprimir.", true);
   const w = paper.bodyWidth / scale,
     h = paper.bodyHeight / scale;
   const cols = fitWidth ? 1 : Math.ceil(rect.width / w);

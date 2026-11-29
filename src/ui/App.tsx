@@ -409,12 +409,12 @@ export function App() {
       setNotice(problem(e));
     }
   }
-  function jump(id: string) {
+  function jump(id: string, revealInFreeView = false) {
     const b = doc.blocks.find((b) => b.id === id);
     if (!b) return;
     setPageId(doc.print.breaks[pageIndexAt(doc.print.breaks, b.y)].id);
     choose(id);
-    if (free || b.scratch) {
+    if (free || b.scratch || revealInFreeView) {
       if (!free) setViewMode("free");
       revealRegion(b);
       return;
@@ -1937,9 +1937,13 @@ export function App() {
         results={results}
         printing={printing}
         open={outputOpen}
+        onApply={position => {
+          applyLayout({ positions: [position] });
+          setOutputOpen(false);
+        }}
         onInspect={(id) => {
           setOutputOpen(false);
-          jump(id);
+          jump(id, true);
         }}
         onClose={() => setOutputOpen(false)}
       />
