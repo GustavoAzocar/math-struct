@@ -1,3 +1,9 @@
+import {
+  thermalNames,
+  thermalNotation,
+  thermalSymbol,
+  thermalUnit,
+} from "./temperature";
 import math, { type MathNode } from "mathjs/lib/browser/math.js";
 
 export const identifier = /^[\p{L}][\p{L}\p{N}\p{M}_]*$/u;
@@ -6,12 +12,19 @@ const units = new Set(
     " ",
   ),
 );
-const listed = [...units].sort((a, b) => b.length - a.length).join("|");
+for (const name of thermalNames) units.add(name);
+const listed = [...units, "Δ°C", "Δ°F", "°C", "°F", "ΔK"]
+  .sort((a, b) => b.length - a.length)
+  .join("|");
 const unitTerm = `(?:${listed})(?![\\p{L}\\p{N}_])(?:\\s*\\^\\s*-?\\d+)?`;
 const numberLiteral =
   "(?<![\\p{L}\\p{N}_.])(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?";
+const compactTemperature = new RegExp(
+  `(${numberLiteral})(?=(?:Delta)?°[CF]|DeltaK(?![\\p{L}\\p{N}_]))`,
+  "gu",
+);
 const quantitySuffix = new RegExp(
-  `(${numberLiteral})\\s+(${unitTerm}(?:\\s*[*/]\\s*${unitTerm})*)`,
+  `(${numberLiteral})(?:\\s+|(?=Δ(?:°[CF]|K)|°[CF]))(${unitTerm}(?:\\s*[*/]\\s*${unitTerm})*)`,
   "gu",
 );
 const namesOfUnits = new RegExp(
@@ -93,7 +106,9 @@ export function prettyName(name: string) {
   return [greekNames.get(base) ?? base, ...suffix].join("_");
 }
 export function normal(source: string) {
-  return canonicalNames(source)
+  return thermalNotation(
+    canonicalNames(source).replace(compactTemperature, "$1 "),
+  )
     .trim()
     .replaceAll("−", "-")
     .replace(/[·×⋅]/g, "*")
@@ -103,6 +118,10 @@ export function normal(source: string) {
     .replaceAll("⁴", "^4")
     .replace(/(\d),(?=\d)/g, "$1.")
     .replaceAll(";", ",");
+}
+export function unitSpelling(name: string) {
+  const unit = thermalUnit(name);
+  return unit ? thermalSymbol(unit) : name;
 }
 export function isUnitName(name: string) {
   return units.has(name);
@@ -267,7 +286,7 @@ export function formulaSyntax(source: string) {
 function linearExpression(node: Syntax, parent = 0): string {
   if ("n" in node) return String(node.n);
   if ("symbol" in node) return node.symbol;
-  if ("unit" in node) return "@" + node.unit;
+  if ("unit" in node) return "@" + unitSpelling(node.unit);
   if ("variable" in node) return "$" + node.variable;
   if ("constant" in node) return node.constant;
   if ("call" in node)
@@ -287,7 +306,7 @@ function linearExpression(node: Syntax, parent = 0): string {
     "unit" in args[1] &&
     isUnitName(args[1].unit)
   )
-    out = String(args[0].n) + " " + args[1].unit;
+    out = String(args[0].n) + " " + unitSpelling(args[1].unit);
   else {
     const left = linearExpression(
       args[0],
@@ -330,10 +349,10 @@ export function symbolTokens(source: string): SymbolToken[] {
   }));
   return [
     ...body.matchAll(
-      /(?<![\p{L}\p{N}\p{M}_])([@$]?)([\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
+      /(?:(?<![\p{L}\p{N}\p{M}_])|(?<=\d)(?=Δ(?:°[CF]|K)|°[CF]))([@$]?)((?:Δ|Delta)?°[CF]|[\p{L}][\p{L}\p{N}\p{M}_]*)/gu,
     ),
   ].map((m) => ({
-    name: canonicalNames(m[2]),
+    name: thermalNotation(canonicalNames(m[2])),
     prefix: m[1],
     start: offset + m.index!,
     end: offset + m.index! + m[0].length,
