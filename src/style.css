@@ -1386,3 +1386,6 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 .print-diagnostics label { display: grid; gap: 4px; margin-bottom: 8px; }
 .print-diagnostics select { width: 100%; }
 .print-diagnostics button { margin: 2px; }
+
+:is(.print-content, .print-measure) .substituted { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; }
+:is(.print-content, .print-measure) .print-math { display: inline-block; flex: none; white-space: nowrap; }

@@ -76,6 +76,7 @@ interface Props extends RegionProps {
   index: number;
 }
 function EqView({ b, r }: { b: Equation; r?: Result }) {
+  const printing = useContext(PrintMath);
   if (!b.source)
     return <span className="empty-equation">Digite uma equação</span>;
   const rhs = b.source.split(":=")[1]?.trim() ?? "";
@@ -86,11 +87,11 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
   const cleanUnit = (u: string) => u.replace(/[@\s]/g, "").replaceAll("·", "*");
   const compact = Boolean(
     r?.name &&
-      !r.evaluate &&
-      literal &&
-      !r.dependencies.size &&
-      !b.substitution &&
-      (!b.unit || cleanUnit(literal[1] ?? "") === cleanUnit(b.unit)),
+    !r.evaluate &&
+    literal &&
+    !r.dependencies.size &&
+    !b.substitution &&
+    (!b.unit || cleanUnit(literal[1] ?? "") === cleanUnit(b.unit)),
   );
   return (
     <>
@@ -104,27 +105,49 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
           b.source + (r?.display ? (r.evaluate ? " " : " = ") + r.display : "")
         }
       >
-        {r?.latex ? (
+        {printing && r?.printTerms ? (
+          r.printTerms.map((term, i) => (
+            <MathView key={i} latex={term} appearance={b.appearance} />
+          ))
+        ) : r?.latex ? (
           <MathView latex={r.latex} appearance={b.appearance} />
         ) : (
           <code>{b.source}</code>
         )}
         {r?.display && !compact && (
           <>
-            <span className="equals">=</span>
+            {!printing && <span className="equals">=</span>}
             <strong className="numeric-result">
-              <MathView latex={texValue(r.number!, r.unit!, b.precision)} />
+              <MathView
+                latex={
+                  (printing ? "=" : "") +
+                  texValue(r.number!, r.unit!, b.precision)
+                }
+              />
             </strong>
           </>
         )}
       </div>
       {r?.substitution && (
         <div className="substituted">
-          <MathView
-            latex={
-              r.substitution + " = " + texValue(r.number!, r.unit!, b.precision)
-            }
-          />
+          {printing && r.printSubstitution ? (
+            <>
+              {r.printSubstitution.map((term, i) => (
+                <MathView key={i} latex={term} />
+              ))}
+              <MathView
+                latex={"=" + texValue(r.number!, r.unit!, b.precision)}
+              />
+            </>
+          ) : (
+            <MathView
+              latex={
+                r.substitution +
+                " = " +
+                texValue(r.number!, r.unit!, b.precision)
+              }
+            />
+          )}
         </div>
       )}
     </>
@@ -559,7 +582,9 @@ export function RegionLayer({
             tabIndex={onSelect ? 0 : undefined}
             role={onSelect ? "group" : undefined}
             aria-label={b.label || (b.kind === "text" ? b.text : b.kind)}
-            aria-description={b.scratch ? "Rascunho omitido do relatório" : undefined}
+            aria-description={
+              b.scratch ? "Rascunho omitido do relatório" : undefined
+            }
             className={`block b-${b.kind} ${overview ? "overview-region" : ""} ${active ? "editing" : ""} ${selection.includes(b.id) ? "selected" : ""} ${r?.error ? "invalid" : ""}`}
             style={{
               ...(b.kind === "equation" && b.appearance?.size
