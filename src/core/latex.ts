@@ -1,3 +1,4 @@
+import { thermalNotation } from "./temperature";
 import {
   canonicalLinear,
   greekNames,
@@ -47,6 +48,7 @@ const styledNames = new Set([
 ]);
 export function fromLatex(latex: string, semantic = false): string {
   const s = latex
+    .replace(/\^\s*\{?\\circ\s*\}?|\\degree\b\s*/g, "°")
     .replace(/\\(?:left|right|mleft|mright)\b/g, "")
     .replace(/\\(?:,|;|:|!|quad\b|qquad\b| )|~/g, " ")
     .replaceAll("{,}", ",");
@@ -99,7 +101,7 @@ export function fromLatex(latex: string, semantic = false): string {
       if (!match) throw new Error("Marcação de símbolo desconhecida.");
       const previousRole = role;
       role = match[1];
-      const name = group(depth).trim();
+      const name = thermalNotation(group(depth).trim());
       role = previousRole;
       if (!identifier.test(name))
         throw new Error("A marcação de papel deve conter um único nome.");
@@ -163,8 +165,13 @@ export function fromLatex(latex: string, semantic = false): string {
     }
     if (styledNames.has(cmd)) {
       const name = group(depth);
-      if (!semantic && !role && cmd === "mathrm" && isUnitName(name))
-        return " @" + name;
+      if (
+        !semantic &&
+        !role &&
+        cmd === "mathrm" &&
+        isUnitName(thermalNotation(name))
+      )
+        return " @" + thermalNotation(name);
       return name;
     }
     if (greekNames.has(cmd)) return (adjacent ? " " : "") + cmd;

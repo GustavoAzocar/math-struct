@@ -83,6 +83,28 @@ describe("vetores na memória de cálculo", () => {
     expect(calculate({ ...doc, indexBase: 0 }).get("plot")?.plot?.points.at(-1)).toEqual([1, 4]);
   });
 
+  it("conserva temperaturas e variações ao selecionar ou combinar elementos", () => {
+    const doc = memory(
+      "T := [0 °C; 32 °F]", "T[2]", "[10 Δ°C; 18 Δ°F] * [1; 1]",
+      "T * [1; 1]", "[0 °C; 10 Δ°C]",
+    );
+    const reading = doc.blocks[1] as Equation;
+    reading.unit = "°C";
+    const results = calculate(doc);
+    expect(results.get("1")).toMatchObject({ number: 0, unit: "°C", temperatureKind: "absolute" });
+    expect(results.get("2")).toMatchObject({ number: 20, unit: "Δ°C", temperatureKind: "difference" });
+    expect(results.get("3")?.error).toMatch(/variações de temperatura no produto escalar/);
+    expect(results.get("4")?.error).toMatch(/unidade compatível/);
+  });
+
+  it("encadeia o diagnóstico de um índice inválido dentro de uma função", () => {
+    const results = calculate(memory("v := [1; 2]", "f(i) := v[i]", "f(0)"));
+    const step = results.get("2")?.diagnostic;
+    expect(step?.detail).toBe("Chamada de f");
+    expect(step?.cause).toMatchObject({ regionId: "1", message: expect.stringMatching(/0.*1 a 2/) });
+    expect(step?.cause?.formula).toContain("\\boxed");
+  });
+
   it("recusa construções de matriz e acessos incompatíveis com vetores", () => {
     for (const source of ["[]", "[[1; 2]; [3; 4]]", "v[1; 2]", "v.length", "v[1:3]"]) {
       const r = calculate(memory("v := [1; 2]", source));

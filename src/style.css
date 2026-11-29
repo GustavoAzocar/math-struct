@@ -1401,3 +1401,53 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 .report-line { font:11px/15px monospace; height:15px; white-space:pre; }
 .report-folio { display:flex; gap:8px; justify-content:space-between; line-height:15px; }
 .report-folio span:first-child { display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+.status button.bad-status {
+  font: inherit;
+  padding: 2px 0;
+  gap: 5px;
+}
+.calc-diagnostics {
+  border-block: 1px solid var(--line);
+  padding: 10px 0;
+  margin: 10px 0 14px;
+  font-size: 12px;
+}
+.calc-diagnostics h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.calc-diagnostics ol {
+  margin: 8px 0;
+  padding-left: 24px;
+}
+.calc-diagnostics li button,
+.calc-diagnostics details button {
+  display: block;
+  overflow-wrap: anywhere;
+  width: 100%;
+  text-align: left;
+  padding: 4px 6px;
+}
+.calc-diagnostics small {
+  display: block;
+  color: #645478;
+}
+.calc-diagnostics [aria-current="step"] {
+  background: #eeeaf6;
+  border-radius: 4px;
+}
+.calc-diagnostics summary {
+  cursor: pointer;
+  margin: 8px 0;
+}
+.diagnostic-formula {
+  overflow: auto;
+  background: #faf7f1;
+  padding: 7px;
+}
+.diagnostic-formula > span {
+  display: block;
+  font-size: 11px;
+  margin-bottom: 4px;
+}

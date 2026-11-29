@@ -35,6 +35,10 @@ No texto, **Enter** começa um parágrafo e **Shift+Enter** insere uma quebra de
 
 **Ctrl/⌘+Enter** ou o botão **Aplicar** confirma a edição. **Esc** cancela e devolve o foco à região. Em equações e rótulos, **Enter** também confirma. Ao selecionar outra região ou salvar, o MathStruct aplica a edição válida. **Desfazer** recupera o conteúdo anterior de uma vez.
 
+### Rastrear um erro de cálculo
+
+Clique na contagem de erros no rodapé e escolha o **Resultado investigado**. O inspetor mostra o caminho da **Causa inicial** até esse resultado. Clique em uma etapa para localizar a região na folha e ver o operador ou argumento destacado. Na origem, abra **Resultados afetados** para ver quais cálculos dependem dela. **Voltar ao resultado investigado** recupera a seleção inicial. Ao corrigir ou mover uma definição, a cadeia acompanha o recálculo da memória.
+
 ### Selecionar e reorganizar regiões
 
 Arraste no espaço vazio para desenhar um retângulo: todas as regiões que ele tocar, mesmo parcialmente, entram na seleção. **Shift**, **Ctrl** ou **⌘ + clique** adicionam ou retiram uma região; o retângulo com modificador acrescenta regiões à seleção atual. O rodapé informa a quantidade selecionada. **Esc** limpa a seleção ou cancela a prévia de um arraste.
@@ -82,6 +86,8 @@ Outros pontos de partida são **Arquivo → Novo documento** e o exemplo de vibr
 O formato de arquivo v2 guarda as regiões em coordenadas contínuas e registra a configuração de papel e as quebras separadamente. As memórias da v0.1 abrem com os mesmos títulos, vínculos e resultados. A edição começa em **Área livre**. A grade e os contornos são opções de edição. A exportação pagina o conteúdo nas duas direções, respeitando margens e quebras. A conversão do arquivo em disco ocorre ao salvar. [Formato e exemplo de migração](docs/FORMATO.md)
 
 ## Cálculo e revisão
+
+Use `°C`, `°F` e `K` para temperaturas absolutas e `Δ°C`, `Δ°F` e `ΔK` para variações. Por exemplo, `30 °C − 20 °C` produz `10 Δ°C`, e `20 °C + 18 Δ°F` produz `30 °C`. O campo **Unidade de saída** muda a escala de apresentação. Uma variação exibida em kelvin conserva o rótulo `ΔK`.
 
 O inspetor mostra **Símbolos da expressão** e a origem de cada variável. No editor, **Papéis dos símbolos** permite escolher uma ocorrência: `@m` fixa a unidade metro e `$m` exige uma variável, enquanto `m` usa o escopo. **Apresentação matemática** configura fonte, tamanho, cor e negrito sem alterar nomes ou valores. [Política de nomes, constantes e unidades](docs/GRAMATICA.md#consultar-e-escolher-o-papel-de-um-símbolo)
 

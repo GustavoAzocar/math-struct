@@ -1,3 +1,4 @@
+import { CalculationDiagnostics } from "./CalculationDiagnostics";
 import { SymbolMeanings } from "./SymbolTools";
 import { useState } from "react";
 import { manualLineBreak } from "./InlineEditor";
@@ -98,6 +99,7 @@ interface Props {
   onImage: () => void;
   onDelete: () => void;
   onJump: (id: string) => void;
+  onDiagnosticJump: (id: string) => void;
   onClose: () => void;
   onSummary: (id: string) => void;
 }
@@ -118,9 +120,11 @@ export function Inspector({
   onImage,
   onDelete,
   onJump,
+  onDiagnosticJump,
   onClose,
   onSummary,
 }: Props) {
+  const [investigation, setInvestigation] = useState("");
   const r = b && !pendingEquation ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
@@ -198,6 +202,16 @@ export function Inspector({
       ) : (
         <div className="inspector-content" key={b.id}>
           <div className="panel-kicker">{kindName[b.kind]}</div>
+          {!pendingEquation && (
+            <CalculationDiagnostics
+              blocks={doc.blocks}
+              results={results}
+              selected={b.id}
+              investigation={investigation}
+              onInvestigate={setInvestigation}
+              onJump={onDiagnosticJump}
+            />
+          )}
           <label className="switch">
             <input
               type="checkbox"
@@ -255,6 +269,18 @@ export function Inspector({
                   </select>
                 </label>
               </div>
+              <details className="geometry">
+                <summary>Temperaturas e variações</summary>
+                <p>
+                  Escreva temperaturas em °C, °F ou K. Para variações, use Δ°C,
+                  Δ°F ou ΔK.
+                </p>
+                <p>
+                  Subtraia duas temperaturas para obter uma variação. Some ou
+                  subtraia uma variação para ajustar uma temperatura. Por
+                  exemplo, 20 °C + 18 Δ°F resulta em 30 °C.
+                </p>
+              </details>
               <label className="field">
                 Multiplicação na folha
                 <select
@@ -357,6 +383,13 @@ export function Inspector({
                       <Eye size={13} /> Resultado
                     </span>
                     <strong>{r.display}</strong>
+                    {r.temperatureKind && (
+                      <small>
+                        {r.temperatureKind === "absolute"
+                          ? "Temperatura absoluta"
+                          : "Variação de temperatura"}
+                      </small>
+                    )}
                     <button
                       className="text-button"
                       onClick={() => onSummary(b.id)}
