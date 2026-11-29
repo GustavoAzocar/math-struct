@@ -1,3 +1,4 @@
+import { CalculationDiagnostics } from "./CalculationDiagnostics";
 import { SymbolMeanings } from "./SymbolTools";
 import { useState } from "react";
 import { manualLineBreak } from "./InlineEditor";
@@ -97,6 +98,7 @@ interface Props {
   onImage: () => void;
   onDelete: () => void;
   onJump: (id: string) => void;
+  onDiagnosticJump: (id: string) => void;
   onClose: () => void;
   onSummary: (id: string) => void;
 }
@@ -116,9 +118,11 @@ export function Inspector({
   onImage,
   onDelete,
   onJump,
+  onDiagnosticJump,
   onClose,
   onSummary,
 }: Props) {
+  const [investigation, setInvestigation] = useState("");
   const r = b && !pendingEquation ? results.get(b.id) : undefined;
   const input = (prop: string, value: string) =>
     update({ [prop]: value }, prop);
@@ -186,6 +190,16 @@ export function Inspector({
       ) : (
         <div className="inspector-content" key={b.id}>
           <div className="panel-kicker">{kindName[b.kind]}</div>
+          {!pendingEquation && (
+            <CalculationDiagnostics
+              blocks={doc.blocks}
+              results={results}
+              selected={b.id}
+              investigation={investigation}
+              onInvestigate={setInvestigation}
+              onJump={onDiagnosticJump}
+            />
+          )}
           <label className="switch">
             <input
               type="checkbox"
