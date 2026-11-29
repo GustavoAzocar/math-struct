@@ -55,6 +55,8 @@ Em **Papel e quebras**, escolha A4, A3 ou Carta, retrato/paisagem e as quatro ma
 
 No inspetor, marque **Rascunho (omitir do relatório)** para manter uma conta auxiliar na folha. As regiões seguintes continuam usando o valor calculado. A prévia identifica as origens de rascunho dos resultados e permite abri-las no editor. Desmarque a opção para voltar a emitir a região.
 
+O **Diagnóstico de impressão** identifica sobreposições, cortes no papel ou na área selecionada e exclusões previstas. Escolha uma região para localizá-la na área livre. Em **Prévia da separação**, confira a nova coordenada Y e as mudanças na ordem de cálculo e nas definições usadas. **Aplicar separação** move apenas a região escolhida. Use **Desfazer** para restaurar a posição anterior.
+
 Na prévia de **Exportar PDF**, escolha todo o conteúdo ou delimite um retângulo por X, Y, largura e altura em pixels lógicos. Em **Manter 100%**, regiões que atravessam uma margem continuam na folha seguinte. **Ajustar à largura** reduz o conteúdo largo para uma coluna. Leia as páginas da esquerda para a direita e depois de cima para baixo. Os botões de página permitem conferir os recortes. Para emitir apenas algumas folhas, informe números ou intervalos como `2-3, 5`. Cada plano admite até 256 páginas.
 
 Informe uma coordenada **Y** para inserir uma quebra. Selecione uma quebra existente para movê-la ou removê-la. Em **Limites**, também é possível arrastar a linha (Esc cancela) ou usar ↑/↓ (Shift: 10 px). Cada gesto entra no histórico e pode ser desfeito/refeito. Estas operações mudam apenas a projeção de impressão: nenhuma região é deslocada. A origem Y=0 é fixa. Os comandos antigos **Subir/Descer/Excluir página**, no inspetor, continuam operando sobre a página e seu conteúdo.

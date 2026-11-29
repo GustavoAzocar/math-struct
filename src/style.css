@@ -1380,3 +1380,9 @@ button.print-break:focus-visible { outline: 2px solid #7044a2; }
 @media print { .export-dialog, .export-dialog::backdrop {display:none !important;} }
 
 .scratch-label { display: table; margin-bottom: 3px; padding: 1px 5px; border: 1px dashed currentColor; border-radius: 3px; color: #605075; font-size: 10px; }
+
+.print-diagnostics { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.print-diagnostics h3 { margin: 0 0 8px; font-size: 1rem; }
+.print-diagnostics label { display: grid; gap: 4px; margin-bottom: 8px; }
+.print-diagnostics select { width: 100%; }
+.print-diagnostics button { margin: 2px; }
