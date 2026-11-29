@@ -1767,6 +1767,7 @@ export function App() {
             onOrder={orderPage}
             onRemovePage={removePage}
             onDoc={(title) => edit((d) => ({ ...d, title }), "document-title")}
+            onIndexBase={(indexBase) => edit((d) => ({ ...d, indexBase }))}
             onPage={renamePage}
             onEdit={() => selected && openEditor(selected.id)}
             onImage={() => selected && pickImage(selected.id)}
