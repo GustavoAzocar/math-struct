@@ -1769,6 +1769,9 @@ export function App() {
             onImage={() => selected && pickImage(selected.id)}
             onDelete={remove}
             onJump={jump}
+            onDiagnosticJump={(id) => {
+              if (commitEditor()) jump(id, true);
+            }}
             onClose={() => setInsp(false)}
             onSummary={(id) =>
               add("summary", null, {
@@ -1780,10 +1783,26 @@ export function App() {
         )}
       </main>
       <footer className="status">
-        <span className={errors ? "bad-status" : "good-status"}>
-          {errors ? <ListX size={14} /> : <CheckCircle2 size={14} />}{" "}
-          {errors ? errors + " região(ões) com erro" : "Cálculos atualizados"}
-        </span>
+        {errors ? (
+          <button
+            className="bad-status"
+            title="Rastrear erros de cálculo"
+            onClick={() => {
+              if (!commitEditor()) return;
+              const id =
+                results.get(selection)?.diagnostic?.regionId ??
+                [...results.values()].find((r) => r.diagnostic)?.diagnostic
+                  ?.regionId;
+              if (id) jump(id, true);
+            }}
+          >
+            <ListX size={14} /> {errors} região(ões) com erro
+          </button>
+        ) : (
+          <span className="good-status">
+            <CheckCircle2 size={14} /> Cálculos atualizados
+          </span>
+        )}
         <span className="status-count">{viewBlocks.length} regiões</span>
         {liveSelection.length > 0 && (
           <span aria-live="polite" aria-label="Seleção de regiões">

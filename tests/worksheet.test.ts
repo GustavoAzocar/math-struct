@@ -299,3 +299,87 @@ describe("inserção automática por posição", () => {
     expect(placeBlock([obstacle], start, start.y + 150)).toBeUndefined();
   });
 });
+
+describe("rastreio de falhas da memória", () => {
+  function ids(r: ReturnType<typeof calculate>, id: string) {
+    const trace: string[] = [];
+    for (let s = r.get(id)?.diagnostic; s; s = s.cause) trace.push(s.regionId);
+    return trace;
+  }
+
+  it("propaga a soma incompatível pela definição capturada, até depois de redefinir b", () => {
+    const d = worksheet([
+      "a := 2 m",
+      "b := a + 1 s",
+      "f(x) := b*x",
+      "b := 11",
+      "f(2)",
+      "b*2",
+    ]);
+    d.blocks.unshift({
+      ...createBlock("summary", 0, 0),
+      kind: "summary",
+      target: "4",
+      id: "link",
+    });
+    const r = calculate(d);
+    expect(ids(r, "link")).toEqual(["link", "4", "2", "1"]);
+    expect(r.get("1")?.diagnostic?.formula).toContain("\\boxed{+}");
+    expect(r.get("5")?.number).toBe(22);
+    expect(ids(r, "5")).toEqual([]);
+    patch(d, "1", { source: "b := a + 1 m" });
+    const fixed = calculate(d);
+    expect(fixed.get("4")?.display).toBe("6 m");
+    expect([...fixed.values()].some((v) => v.diagnostic)).toBe(false);
+  });
+
+  it("mantém a pilha da chamada que falhou e destaca o argumento exato", () => {
+    const d = worksheet([
+      "f(t) := sqrt(t+1) + sqrt(t-1)",
+      "g(v) := 2*f(v)",
+      "g(0)",
+      "g(3)",
+    ]);
+    const r = calculate(d);
+    expect(ids(r, "2")).toEqual(["2", "1", "0"]);
+    const origin = r.get("2")?.diagnostic?.cause?.cause;
+    expect(origin?.formula).toContain("\\sqrt{\\boxed{t-1}}");
+    expect(origin?.detail).toBe("Argumento de sqrt");
+    expect(r.get("0")?.error).toBeUndefined();
+    expect(r.get("3")?.number).toBeGreaterThan(0);
+    patch(d, "0", { source: "f(t) := abs(t-1)" });
+    expect(calculate(d).get("2")).toMatchObject({ number: 2 });
+  });
+
+  it("recalcula a causa após mover ou excluir a definição", () => {
+    const d = worksheet(["a := 1/0", "b := a+1", "a := 3", "b"]);
+    expect(ids(calculate(d), "3")).toEqual(["3", "1", "0"]);
+    patch(d, "2", { y: 35 });
+    expect(calculate(d).get("3")?.number).toBe(4);
+    d.blocks = d.blocks.filter((b) => b.id !== "0" && b.id !== "2");
+    const r = calculate(d);
+    expect(ids(r, "3")).toEqual(["3", "1"]);
+    expect(r.get("1")?.unresolved?.symbol).toBe("a");
+  });
+
+  it("preserva a primeira falha do gráfico totalmente inválido e aceita amostras válidas", () => {
+    const d = worksheet(["f(t) := sqrt(t)"]);
+    const plot = {
+      ...createBlock("plot", 0, 100),
+      kind: "plot" as const,
+      id: "plot",
+      expression: "f(x)",
+      variable: "x",
+      start: "-2",
+      end: "-1",
+      xUnit: "",
+      yUnit: "",
+    };
+    d.blocks.push(plot);
+    expect(ids(calculate(d), plot.id)).toEqual(["plot", "0"]);
+    plot.end = "1";
+    const r = calculate(d);
+    expect(r.get(plot.id)?.plot?.points[0]).toBeNull();
+    expect(ids(r, plot.id)).toEqual([]);
+  });
+});
