@@ -95,6 +95,8 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
     !b.substitution &&
     (!b.unit || cleanUnit(literal[1] ?? "") === cleanUnit(b.unit)),
   );
+  const valueLatex = r?.vectorLatex ??
+    (r?.number === undefined ? "" : texValue(r.number, r.unit ?? "", b.precision));
   return (
     <>
       <div
@@ -123,7 +125,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
               <MathView
                 latex={
                   (printing ? "=" : "") +
-                  texValue(r.number!, r.unit!, b.precision)
+                  valueLatex
                 }
               />
             </strong>
@@ -138,7 +140,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
                 <MathView key={i} latex={term} />
               ))}
               <MathView
-                latex={"=" + texValue(r.number!, r.unit!, b.precision)}
+                latex={"=" + valueLatex}
               />
             </>
           ) : (
@@ -146,7 +148,7 @@ function EqView({ b, r }: { b: Equation; r?: Result }) {
               latex={
                 r.substitution +
                 " = " +
-                texValue(r.number!, r.unit!, b.precision)
+                valueLatex
               }
             />
           )}

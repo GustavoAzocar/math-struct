@@ -145,8 +145,7 @@ function parsed(source: string) {
       if (n.name && aliases.has(n.name)) n.name = aliases.get(n.name)!;
       if (typeof n.fn === "object" && aliases.has(n.fn.name))
         n.fn.name = aliases.get(n.fn.name)!;
-      n.args?.forEach(restore);
-      if (n.content) restore(n.content);
+      formulaChildren(n).forEach(restore);
     }
     restore(node);
   } catch {
@@ -159,6 +158,13 @@ function parsed(source: string) {
 }
 export function tree(source: string) {
   return parsed(source).node;
+}
+export function formulaChildren(node: MathNode): readonly MathNode[] {
+  if (node.type === "ArrayNode") return node.items!;
+  if (node.type === "AccessorNode")
+    return [node.object!, ...node.index!.dimensions];
+  if (node.content) return [node.content];
+  return node.args ?? [];
 }
 export function reservedName(name: string) {
   return (
@@ -211,6 +217,8 @@ export type Syntax =
   | { unit: string }
   | { variable: string }
   | { constant: string }
+  | { vector: Syntax[] }
+  | { collection: Syntax; index: Syntax }
   | { op: string; args: Syntax[] }
   | { call: string; args: Syntax[] };
 function expression(node: MathNode, depth = 0): Syntax {
@@ -230,6 +238,19 @@ function expression(node: MathNode, depth = 0): Syntax {
         : constants.has(node.name)
           ? { constant: node.name }
           : { symbol: node.name! };
+  if (node.type === "ArrayNode") {
+    if (!node.items?.length) throw new Error("Informe ao menos um elemento do vetor.");
+    return { vector: node.items.map((item) => expression(item, depth + 1)) };
+  }
+  if (node.type === "AccessorNode") {
+    const index = node.index!;
+    if (node.optionalChaining || index.dotNotation || index.dimensions.length !== 1)
+      throw new Error("Use um único índice entre colchetes para acessar um vetor.");
+    return {
+      collection: expression(node.object!, depth + 1),
+      index: expression(index.dimensions[0], depth + 1),
+    };
+  }
   const args = (node.args ?? []).map((a) => expression(a, depth + 1));
   if (node.type === "OperatorNode" && binaryRanks.has(node.op!))
     return { op: node.op!, args };
@@ -270,6 +291,13 @@ function linearExpression(node: Syntax, parent = 0): string {
   if ("unit" in node) return "@" + node.unit;
   if ("variable" in node) return "$" + node.variable;
   if ("constant" in node) return node.constant;
+  if ("vector" in node)
+    return "[" + node.vector.map((item) => linearExpression(item)).join("; ") + "]";
+  if ("collection" in node) {
+    const collection = linearExpression(node.collection, 6);
+    const target = "n" in node.collection ? "(" + collection + ")" : collection;
+    return target + "[" + linearExpression(node.index) + "]";
+  }
   if ("call" in node)
     return (
       node.call +

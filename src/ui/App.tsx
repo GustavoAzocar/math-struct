@@ -254,7 +254,10 @@ export function App() {
       ),
     [free, viewBlocks],
   );
-  const results = useMemo(() => calculate({ blocks }), [blocks]);
+  const results = useMemo(
+    () => calculate({ blocks, indexBase: doc.indexBase }),
+    [blocks, doc.indexBase],
+  );
   const errors = [...results.values()].filter((r) => r.error).length;
   const stage = useRef<HTMLDivElement>(null),
     menu = useRef<HTMLDivElement>(null),

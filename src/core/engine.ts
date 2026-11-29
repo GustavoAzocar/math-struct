@@ -3,8 +3,8 @@ import math, {
   type Scalar,
   type Unit,
 } from "mathjs/lib/browser/math.js";
-import type { Equation, Plot, Worksheet } from "./model";
-import { ordered } from "./model";
+import type { Equation, IndexBase, Plot, Worksheet } from "./model";
+import { DEFAULT_INDEX_BASE, ordered } from "./model";
 import { fromLatex } from "./latex";
 
 import {
@@ -12,6 +12,7 @@ import {
   canonicalNames,
   reservedName,
   constants,
+  formulaChildren,
   greekNames,
   identifier,
   isUnitName,
@@ -61,7 +62,7 @@ export interface SymbolUse {
 export interface Binding {
   id: string;
   pending?: boolean;
-  value?: Scalar;
+  value?: Value;
   fn?: { params: string[]; node: MathNode; scope: Scope };
   error?: string;
 }
@@ -78,10 +79,11 @@ export interface Result extends DefinitionReferences {
   latex: string;
   printTerms?: string[];
   printSubstitution?: string[];
-  value?: Scalar;
+  value?: Value;
   number?: number;
   unit?: string;
   display?: string;
+  vectorLatex?: string;
   substitution?: string;
   error?: string;
   unresolved?: { symbol: string; regionId: string; definitionId?: string };
@@ -111,6 +113,50 @@ export const unitText = (u: string) =>
     .replace(/\s*\/\s*/g, "/");
 const isUnit = (a: Scalar): a is Unit =>
   typeof a === "object" && a !== null && a.isUnit === true;
+export interface VectorValue {
+  kind: "vector";
+  elements: readonly Scalar[];
+}
+type Value = Scalar | VectorValue;
+const isVector = (a: Value): a is VectorValue =>
+  typeof a === "object" && "kind" in a && a.kind === "vector";
+function scalar(
+  value: Value,
+  message = "Esta operação requer valores escalares. Selecione um elemento do vetor.",
+) {
+  if (isVector(value)) throw new Error(message);
+  return value;
+}
+function vector(elements: Scalar[]): VectorValue {
+  const first = elements[0];
+  elements.forEach((element, i) => {
+    if (isUnit(first) ? !isUnit(element) || !first.equalBase(element) : isUnit(element))
+      throw new Error(
+        `O elemento ${i + 1} do vetor deve usar uma unidade compatível com o primeiro.`,
+      );
+  });
+  return { kind: "vector", elements };
+}
+function dot(a: VectorValue, b: VectorValue): Scalar {
+  if (a.elements.length !== b.elements.length)
+    throw new Error(
+      `O produto escalar exige comprimentos iguais. Recebidos ${a.elements.length} e ${b.elements.length}.`,
+    );
+  return a.elements
+    .map((element, i) => finite(math.multiply(element, b.elements[i])))
+    .reduce((sum, product) => finite(math.add(sum, product)));
+}
+function element(collection: Value, index: Value, indexBase: IndexBase): Scalar {
+  if (!isVector(collection)) throw new Error("O índice entre colchetes deve acessar um vetor.");
+  if (typeof index !== "number" || !Number.isSafeInteger(index))
+    throw new Error("O índice do vetor deve ser um número inteiro adimensional.");
+  const offset = index - indexBase;
+  if (offset < 0 || offset >= collection.elements.length)
+    throw new Error(
+      `Índice ${index} fora do intervalo de ${indexBase} a ${indexBase + collection.elements.length - 1}.`,
+    );
+  return collection.elements[offset];
+}
 function finite(a: Scalar): Scalar {
   const n = typeof a === "number" ? a : isUnit(a) ? a.value : NaN;
   if (!Number.isFinite(n))
@@ -246,7 +292,7 @@ function symbol(
   name: string,
   scope: Scope,
   refs: DefinitionReferences,
-): Scalar {
+): Value {
   if (name.startsWith("u__")) {
     recordSymbol(refs, { name: name.slice(3), role: "unit", explicit: true });
     return unitQuantity(name.slice(3));
@@ -309,11 +355,12 @@ function visit(
   scope: Scope,
   refs: DefinitionReferences,
   budget: { left: number },
+  indexBase: IndexBase,
   depth = 0,
-): Scalar {
+): Value {
   if (--budget.left < 0 || depth > 64)
     throw new Error("Expressão excede o limite de complexidade.");
-  const next = (n: MathNode) => visit(n, scope, refs, budget, depth + 1);
+  const next = (n: MathNode) => visit(n, scope, refs, budget, indexBase, depth + 1);
   if (node.type === "ParenthesisNode") return next(node.content!);
   if (node.type === "ConstantNode") {
     if (typeof node.value !== "number")
@@ -321,21 +368,33 @@ function visit(
     return finite(node.value);
   }
   if (node.type === "SymbolNode") return symbol(node.name!, scope, refs);
-  if (node.type === "OperatorNode")
-    return finite(operate(node.op!, node.args!.map(next)));
+  if (node.type === "ArrayNode")
+    return vector(
+      node.items!.map((item) =>
+        scalar(next(item), "Cada elemento do vetor deve ser uma grandeza escalar."),
+      ),
+    );
+  if (node.type === "AccessorNode")
+    return element(next(node.object!), next(node.index!.dimensions[0]), indexBase);
+  if (node.type === "OperatorNode") {
+    const args = node.args!.map(next);
+    if (node.op === "*" && isVector(args[0]) && isVector(args[1]))
+      return dot(args[0], args[1]);
+    return finite(operate(node.op!, args.map((value) => scalar(value))));
+  }
   if (node.type === "FunctionNode" && typeof node.fn === "object") {
     const name = node.fn.name,
       args = node.args!.map(next);
     if (builtins.has(name)) {
       recordSymbol(refs, { name, role: "builtin" });
-      return finite(builtin(name, args));
+      return finite(builtin(name, args.map((value) => scalar(value))));
     }
     const fn = resolveFunction(name, scope, refs);
     if (args.length !== fn.params.length)
       throw new Error(`${name} requer ${fn.params.length} argumento(s).`);
     const local = new Map(fn.scope);
     fn.params.forEach((p, i) => local.set(p, { id: "", value: args[i] }));
-    return visit(fn.node, local, refs, budget, depth + 1);
+    return visit(fn.node, local, refs, budget, indexBase, depth + 1);
   }
   throw new Error(
     "Use números, grandezas, operações aritméticas e funções escalares.",
@@ -365,9 +424,10 @@ function references(
     if (!builtins.has(name)) resolveFunction(name, scope, refs);
     else recordSymbol(refs, { name, role: "builtin" });
   } else if (
-    !["SymbolNode", "ConstantNode", "OperatorNode", "ParenthesisNode"].includes(
-      n.type,
-    )
+    ![
+      "SymbolNode", "ConstantNode", "OperatorNode", "ParenthesisNode",
+      "ArrayNode", "AccessorNode",
+    ].includes(n.type)
   )
     throw new Error("Tipo de expressão não suportado.");
   if (
@@ -375,8 +435,7 @@ function references(
     !["+", "-", "*", "/", "^", "=="].includes(n.op!)
   )
     throw new Error("Operador não suportado.");
-  for (const c of n.args ?? []) references(c, scope, params, refs, depth + 1);
-  if (n.content) references(n.content, scope, params, refs, depth + 1);
+  for (const c of formulaChildren(n)) references(c, scope, params, refs, depth + 1);
 }
 export function texUnit(u: string) {
   return `\\mathrm{${unitText(u)
@@ -393,6 +452,9 @@ function texNumber(n: number, p = 12) {
 }
 export function texValue(n: number, u: string, p = 4) {
   return texNumber(n, p) + (u ? "\\," + texUnit(u) : "");
+}
+function texVector(items: readonly string[]) {
+  return "\\left[" + items.join("\\,;\\,") + "\\right]";
 }
 // Input constants must survive a visual edit with every significant digit.
 function inputNumber(value: number) {
@@ -417,6 +479,11 @@ export function tex(
       const name = forcedVariable || forcedUnit ? token.slice(3) : token;
       const b = scope?.get(name);
       if (replacing && !forcedUnit && b?.value !== undefined) {
+        if (isVector(b.value))
+          return texVector(b.value.elements.map((element) => {
+            const { n, u } = measure(element);
+            return texValue(n, u, 9);
+          }));
         const v = measure(b.value);
         return "\\left(" + texValue(v.n, v.u, 9) + "\\right)";
       }
@@ -426,6 +493,14 @@ export function tex(
       if (!semantic || (!forcedUnit && !forcedVariable)) return out;
       const role = forcedUnit ? "unit" : "variable";
       return "\\htmlData{ms-role=" + role + "}{" + out + "}";
+    }
+    if (n.type === "ArrayNode") return texVector(n.items!.map((item) => write(item)));
+    if (n.type === "AccessorNode") {
+      const target = n.object!;
+      const collection = target.type === "ParenthesisNode"
+        ? "\\left(" + write(target.content!) + "\\right)"
+        : write(target, 6);
+      return collection + "\\left[" + write(n.index!.dimensions[0]) + "\\right]";
     }
     const args = n.args!;
     if (n.type === "FunctionNode" && typeof n.fn === "object") {
@@ -532,7 +607,7 @@ function definitionName(b: Equation) {
     ? statement(fromLatex(b.source.slice(0, at.index)) + " :=").name
     : "";
 }
-function equation(b: Equation, scope: Scope): Result {
+function equation(b: Equation, scope: Scope, indexBase: IndexBase): Result {
   const result: Result = {
     latex: "",
     symbols: [],
@@ -571,15 +646,20 @@ function equation(b: Equation, scope: Scope): Result {
         fn: { params: s.params, node: n, scope: definitionScope },
       });
     } else {
-      const value = visit(n, scope, result, { left: 6000 });
-      const v = measure(value, b.unit);
-      Object.assign(result, {
-        value,
-        number: v.n,
-        unit: v.u,
-        display:
-          numberText(v.n, b.precision) + (v.u ? " " + unitText(v.u) : ""),
-      });
+      const value = visit(n, scope, result, { left: 6000 }, indexBase);
+      const display = ({ n, u }: ReturnType<typeof measure>) =>
+        numberText(n, b.precision) + (u ? " " + unitText(u) : "");
+      if (isVector(value)) {
+        const parts = value.elements.map((item) => measure(item, b.unit));
+        result.display = "[" + parts.map(display).join("; ") + "]";
+        result.vectorLatex = texVector(parts.map(({ n, u }) => texValue(n, u, b.precision)));
+      } else {
+        const v = measure(value, b.unit);
+        result.number = v.n;
+        result.unit = v.u;
+        result.display = display(v);
+      }
+      result.value = value;
       if (b.substitution && result.dependencies.size) {
         result.printSubstitution = tex(
           n,
@@ -600,7 +680,7 @@ function equation(b: Equation, scope: Scope): Result {
   }
   return result;
 }
-function graph(b: Plot, scope: Scope): Result {
+function graph(b: Plot, scope: Scope, indexBase: IndexBase): Result {
   const result: Result = {
     latex: "",
     symbols: [],
@@ -612,8 +692,8 @@ function graph(b: Plot, scope: Scope): Result {
     if (!identifier.test(variable) || reservedName(variable))
       throw new Error("Informe a variável do eixo horizontal.");
     const budget = { left: 125000 };
-    const first = visit(tree(b.start), scope, result, budget),
-      last = visit(tree(b.end), scope, result, budget);
+    const first = scalar(visit(tree(b.start), scope, result, budget, indexBase)),
+      last = scalar(visit(tree(b.end), scope, result, budget, indexBase));
     const lo = measure(first, b.xUnit),
       hi = measure(last, b.xUnit || lo.u);
     if (hi.n <= lo.n || typeof first !== typeof last)
@@ -634,7 +714,7 @@ function graph(b: Plot, scope: Scope): Result {
       });
       let v: Scalar;
       try {
-        v = visit(n, local, result, budget);
+        v = scalar(visit(n, local, result, budget, indexBase));
       } catch (e) {
         cause = message(e);
         points.push(null);
@@ -656,7 +736,10 @@ function graph(b: Plot, scope: Scope): Result {
   }
   return result;
 }
-export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
+export function calculate({
+  blocks,
+  indexBase = DEFAULT_INDEX_BASE,
+}: Pick<Worksheet, "blocks"> & Partial<Pick<Worksheet, "indexBase">>) {
   const scope: Scope = new Map(),
     results = new Map<string, Result>();
   const regions = ordered(blocks);
@@ -672,8 +755,8 @@ export function calculate({ blocks }: Pick<Worksheet, "blocks">) {
       }
     }
   for (const b of regions) {
-    if (b.kind === "equation") results.set(b.id, equation(b, scope));
-    if (b.kind === "plot") results.set(b.id, graph(b, scope));
+    if (b.kind === "equation") results.set(b.id, equation(b, scope, indexBase));
+    if (b.kind === "plot") results.set(b.id, graph(b, scope, indexBase));
   }
   return results;
 }
